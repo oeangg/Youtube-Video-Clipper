@@ -1,0 +1,32 @@
+# YT Clipper — Desktop App
+
+Aplikasi desktop untuk download video YouTube dan memotongnya jadi beberapa klip.
+
+## Tech stack
+- Python 3.12, pywebview (UI = HTML/CSS/JS vanilla di folder `ui/`)
+- Binary eksternal dipanggil via subprocess: yt-dlp, ffmpeg, ffprobe, deno
+- Packaging: PyInstaller (onedir) + Inno Setup (Windows), .app + dmg (macOS)
+
+## Fitur
+1. Paste link YouTube → tampilkan judul, durasi, thumbnail, channel
+2. Pilih kualitas: 720p, 1080p (fallback ke kualitas tertinggi di bawahnya), atau audio saja (m4a/mp3)
+3. Download ke folder cache, lalu preview video lokal dengan <video>
+4. Timeline dengan beberapa segmen start–end; bisa set dari posisi playhead, edit manual (hh:mm:ss.ms), hapus, rename, preview per segmen
+5. Mode potong: "Cepat" (stream copy, tidak frame-accurate) dan "Akurat" (re-encode H.264/AAC)
+6. Progress bar untuk download & potong, tombol cancel
+7. Folder output bisa dipilih dan diingat (settings JSON di folder app data user)
+
+## Aturan arsitektur
+- Struktur: `app/` (Python backend), `ui/` (frontend), `bin/` (binary, tidak di-commit), `scripts/`, `tests/`
+- Semua binary dicari lewat satu modul `app/binaries.py`. Saat pertama jalan, salin binary ke folder app data yang writable supaya `yt-dlp -U` bisa jalan
+- yt-dlp selalu dipanggil dengan path deno yang eksplisit (`--js-runtimes deno:<path>`)
+- Proses berat jalan di thread/worker terpisah; UI tidak boleh freeze
+- Progress dikirim dari Python ke JS lewat `window.evaluate_js` dengan event JSON
+- Preview file lokal disajikan lewat HTTP server lokal (127.0.0.1, port acak) yang mendukung HTTP Range request
+- Nama file output disanitasi; jangan pernah menjalankan shell=True
+- Error dari yt-dlp/ffmpeg ditampilkan ke user dalam bahasa Indonesia yang mudah dipahami, log lengkap ditulis ke file log
+- Target utama Windows 10/11, tetap kompatibel macOS
+
+## Cara kerja
+- Kerjakan per step, jangan mengerjakan step berikutnya sebelum diminta
+- Setelah tiap step: jalankan aplikasi/test, jelaskan cara saya mengetesnya, lalu commit

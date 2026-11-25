@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>YT Clipper</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- Header + input link -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-logo">▶</span>
+        <span class="brand-name">YT Clipper</span>
+      </div>
+      <form id="url-form" class="url-form" autocomplete="off">
+        <input id="url-input" type="text" class="input" placeholder="Tempel link YouTube di sini…  (https://www.youtube.com/watch?v=…)" />
+        <button id="btn-fetch" type="submit" class="btn btn-primary">Ambil Info</button>
+      </form>
+      <div class="bridge-status" id="bridge-status" title="Status koneksi ke backend Python">
+        <span class="dot"></span><span class="label">Menghubungkan…</span>
+      </div>
+    </header>
+
+    <main class="layout">
+      <!-- Kolom kiri: info video + player + timeline -->
+      <section class="col-main">
+        <div class="card" id="card-info">
+          <div class="card-header"><h2>Info Video</h2></div>
+          <div class="video-info empty" id="video-info">
+            <div class="thumb placeholder"></div>
+            <div class="meta">
+              <div class="title">Belum ada video</div>
+              <div class="sub">Tempel link lalu klik <b>Ambil Info</b>.</div>
+            </div>
+            <div class="quality">
+              <label for="quality-select">Kualitas</label>
+              <select id="quality-select" class="input" disabled>
+                <option value="720">720p</option>
+                <option value="1080">1080p</option>
+                <option value="m4a">Audio saja (m4a)</option>
+                <option value="mp3">Audio saja (mp3)</option>
+              </select>
+              <button class="btn" id="btn-download" disabled>Download</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card card-player" id="card-player">
+          <div class="card-header">
+            <h2>Player</h2>
+            <span class="muted" id="player-time">00:00:00.000 / 00:00:00.000</span>
+          </div>
+          <div class="player-wrap">
+            <video id="player" controls preload="metadata"></video>
+            <div class="player-empty" id="player-empty">Video akan muncul di sini setelah di-download.</div>
+          </div>
+        </div>
+
+        <div class="card" id="card-timeline">
+          <div class="card-header">
+            <h2>Timeline &amp; Segmen</h2>
+            <div class="actions">
+              <button class="btn btn-sm" id="btn-set-start" disabled>Set Start</button>
+              <button class="btn btn-sm" id="btn-set-end" disabled>Set End</button>
+              <button class="btn btn-sm btn-primary" id="btn-add-segment" disabled>+ Segmen</button>
+            </div>
+          </div>
+          <div class="timeline" id="timeline">
+            <div class="timeline-track"></div>
+          </div>
+          <div class="segments empty" id="segments">
+            <div class="empty-text">Belum ada segmen.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Kolom kanan: output & progress -->
+      <aside class="col-side">
+        <div class="card" id="card-output">
+          <div class="card-header"><h2>Output</h2></div>
+          <div class="field">
+            <label>Folder output</label>
+            <div class="row">
+              <input type="text" class="input" id="output-dir" placeholder="Belum dipilih" readonly />
+              <button class="btn" id="btn-choose-dir" disabled>Pilih…</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>Mode potong</label>
+            <div class="segmented" role="radiogroup">
+              <label><input type="radio" name="cut-mode" value="fast" checked /><span>Cepat</span></label>
+              <label><input type="radio" name="cut-mode" value="accurate" /><span>Akurat</span></label>
+            </div>
+            <div class="hint">Cepat: tanpa re-encode, potongan bisa meleset sedikit. Akurat: re-encode H.264/AAC.</div>
+          </div>
+          <button class="btn btn-primary btn-block" id="btn-cut" disabled>Potong Semua Segmen</button>
+        </div>
+
+        <div class="card" id="card-progress">
+          <div class="card-header"><h2>Progress</h2></div>
+          <div class="progress-item">
+            <div class="progress-label">
+              <span id="progress-text">Menunggu…</span>
+              <span id="progress-pct">0%</span>
+            </div>
+            <div class="progress"><div class="progress-bar" id="progress-bar" style="width:0%"></div></div>
+          </div>
+          <button class="btn btn-danger btn-block" id="btn-cancel" disabled>Batal</button>
+          <div class="log" id="log"></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
