@@ -240,8 +240,7 @@ function renderQualities(qualities, defaultId) {
   }
   state.quality = defaultId;
   $("#quality-section").hidden = false;
-  // Tombol Download diaktifkan di step berikutnya.
-  $("#btn-download").disabled = true;
+  updateDownloadButton();
 }
 
 eventHandlers.info = (ev) => {
@@ -278,6 +277,145 @@ $("#url-form").addEventListener("submit", (e) => {
   if (!window.pywebview?.api) return;
   fetchInfo();
 });
+
+// ---------- Download ----------
+
+state.dlJobId = null;
+state.media = null; // { path, quality, videoId, title }
+
+function formatSpeed(bps) {
+  if (!bps) return "";
+  return bps >= 1024 * 1024 ? `${(bps / 1048576).toFixed(1)} MB/s` : `${Math.round(bps / 1024)} KB/s`;
+}
+
+function formatEta(sec) {
+  if (sec == null || !isFinite(sec)) return "";
+  sec = Math.round(sec);
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  const mm = String(m).padStart(h ? 2 : 1, "0"), ss = String(s).padStart(2, "0");
+  return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function updateDownloadButton() {
+  const busy = !!state.dlJobId;
+  const btn = $("#btn-download");
+  btn.disabled = busy || !state.info;
+  btn.innerHTML = busy ? '<span class="spinner"></span>Mengunduh…' : "Download";
+  $("#btn-cancel").disabled = !busy;
+}
+
+function setProgress({ text, overall, sub = "", mode = "" }) {
+  $("#progress-text").textContent = text;
+  const bar = $("#progress");
+  bar.classList.remove("indeterminate", "done", "error");
+  if (mode) bar.classList.add(mode);
+  if (overall != null) {
+    $("#progress-bar").style.width = `${overall}%`;
+    $("#progress-pct").textContent = `${Math.floor(overall)}%`;
+  }
+  $("#progress-sub").textContent = sub;
+}
+
+function onDownloadDone(path, sizeBytes, cached) {
+  state.dlJobId = null;
+  state.media = {
+    path,
+    quality: state.dlQuality,
+    videoId: state.dlInfo?.id,
+    title: state.dlInfo?.title,
+  };
+  updateDownloadButton();
+  setProgress({
+    text: cached ? "Sudah ada di cache" : "Download selesai",
+    overall: 100,
+    sub: sizeBytes ? formatBytes(sizeBytes).replace("~", "") : "",
+    mode: "done",
+  });
+  $("#file-ready-path").textContent = path;
+  $("#file-ready-path").title = path;
+  $("#file-ready").hidden = false;
+  log(`${cached ? "Pakai cache" : "Download selesai"}: ${path}`, "ok");
+  // Preview pemutar dihubungkan di step berikutnya (lewat HTTP server lokal).
+}
+
+eventHandlers.download = (ev) => {
+  if (ev.jobId !== state.dlJobId) return;
+  switch (ev.status) {
+    case "progress": {
+      const indeterminate = ev.percent == null;
+      const sub = [
+        ev.percent != null ? `${ev.percent.toFixed(1)}%` : "",
+        formatSpeed(ev.speed),
+        ev.eta != null ? `sisa ${formatEta(ev.eta)}` : "",
+      ].filter(Boolean).join(" · ");
+      setProgress({
+        text: ev.stageLabel + (indeterminate && ev.stage !== "prepare" ? "…" : ""),
+        overall: ev.overall,
+        sub,
+        mode: indeterminate ? "indeterminate" : "",
+      });
+      break;
+    }
+    case "done":
+      onDownloadDone(ev.path, ev.sizeBytes, false);
+      break;
+    case "cancelled":
+      state.dlJobId = null;
+      updateDownloadButton();
+      $("#btn-cancel").textContent = "Batal";
+      setProgress({ text: "Download dibatalkan", overall: 0, sub: "" });
+      log("Download dibatalkan, file sementara dihapus.");
+      break;
+    case "error":
+      state.dlJobId = null;
+      updateDownloadButton();
+      $("#btn-cancel").textContent = "Batal";
+      setProgress({ text: "Download gagal", sub: ev.message, mode: "error" });
+      log(ev.message, "err");
+      break;
+  }
+};
+
+async function startDownload() {
+  if (!state.info || state.dlJobId) return;
+  const quality = state.quality;
+  $("#file-ready").hidden = true;
+  try {
+    const res = await window.pywebview.api.start_download(state.info.url, quality);
+    if (!res.ok) {
+      setProgress({ text: "Tidak bisa mulai download", sub: res.message, mode: "error" });
+      log(res.message, "err");
+      return;
+    }
+    state.dlQuality = quality;
+    state.dlInfo = state.info;
+    if (res.cached) {
+      onDownloadDone(res.path, res.sizeBytes, true);
+      return;
+    }
+    state.dlJobId = res.jobId;
+    updateDownloadButton();
+    setProgress({ text: "Menyiapkan…", overall: 0, mode: "indeterminate" });
+    log(`Download dimulai (${quality}): ${state.info.title}`);
+  } catch (err) {
+    setProgress({ text: "Tidak bisa mulai download", sub: String(err), mode: "error" });
+  }
+}
+
+async function cancelDownload() {
+  if (!state.dlJobId) return;
+  const btn = $("#btn-cancel");
+  btn.disabled = true;
+  btn.textContent = "Membatalkan…";
+  const res = await window.pywebview.api.cancel_download();
+  if (!res.ok) {
+    btn.textContent = "Batal";
+    log(res.message, "err");
+  }
+}
+
+$("#btn-download").addEventListener("click", startDownload);
+$("#btn-cancel").addEventListener("click", cancelDownload);
 
 // Tempel link langsung ambil info (kalau input sebelumnya kosong).
 $("#url-input").addEventListener("paste", (e) => {

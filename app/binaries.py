@@ -173,6 +173,34 @@ def subprocess_flags() -> dict:
     return {}
 
 
+def popen_kwargs() -> dict:
+    """Kwargs Popen untuk proses yang mungkin perlu dihentikan beserta anak-prosesnya."""
+    if IS_WINDOWS:
+        return subprocess_flags()
+    return {"start_new_session": True}  # supaya bisa killpg
+
+
+def kill_tree(proc: subprocess.Popen) -> None:
+    """Hentikan proses beserta anak-prosesnya (mis. ffmpeg yang dijalankan yt-dlp)."""
+    if proc.poll() is not None:
+        return
+    try:
+        if IS_WINDOWS:
+            taskkill = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "taskkill.exe"
+            subprocess.run([str(taskkill), "/T", "/F", "/PID", str(proc.pid)],
+                           capture_output=True, timeout=15, **subprocess_flags())
+        else:
+            import signal
+            os.killpg(proc.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        log.exception("kill_tree gagal untuk pid %s", proc.pid)
+    if proc.poll() is None:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+
 def run_capture(cmd: list[str], timeout: float = 30) -> subprocess.CompletedProcess:
     return subprocess.run(
         [str(c) for c in cmd],

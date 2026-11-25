@@ -13,7 +13,7 @@ import subprocess
 import threading
 import time
 
-from app import __version__, binaries, youtube
+from app import __version__, binaries, downloader, youtube
 from app.events import EventEmitter
 
 log = logging.getLogger(__name__)
@@ -33,6 +33,8 @@ class Api:
         self._info_lock = threading.Lock()
         self._info_seq = 0
         self._info_proc: subprocess.Popen | None = None
+        self._dl_lock = threading.Lock()
+        self._dl_job: downloader.DownloadJob | None = None
 
     def _attach_window(self, window) -> None:
         self._window = window
@@ -122,3 +124,58 @@ class Api:
                 return  # sudah digantikan request lain / dibatalkan
             self._info_proc = None
         self._events.emit("info", requestId=req, **payload)
+
+    # ------------------------------------------------------------ download
+
+    def start_download(self, url: str, quality: str) -> dict:
+        """Mulai download ke cache. Return langsung:
+        - {"ok": True, "cached": True, "path"} kalau file sudah ada di cache, atau
+        - {"ok": True, "cached": False, "jobId"} lalu progress dikirim sebagai event
+          {"type": "download", "jobId", "status": progress|done|error|cancelled, ...}.
+        """
+        try:
+            norm = youtube.normalize_url(url)
+        except youtube.InvalidUrlError as e:
+            return {"ok": False, "message": str(e)}
+        if quality not in downloader.QUALITIES:
+            return {"ok": False, "message": "Pilih kualitas yang valid."}
+        video_id = youtube.extract_video_id(norm)
+
+        with self._dl_lock:
+            if self._dl_job is not None and self._dl_job.running:
+                return {"ok": False, "message": "Masih ada download yang berjalan. Tunggu selesai atau klik Batal."}
+
+            cached = downloader.cached_file(video_id, quality)
+            if cached is not None:
+                log.info("Pakai cache: %s", cached)
+                return {"ok": True, "cached": True, "path": str(cached),
+                        "sizeBytes": cached.stat().st_size, "quality": quality}
+
+            try:
+                binaries.ytdlp_path(), binaries.deno_path(), binaries.ffmpeg_path()
+            except binaries.BinaryMissingError as e:
+                return {"ok": False, "message": str(e)}
+
+            job = downloader.DownloadJob(norm, video_id, quality,
+                                         emit=lambda **d: self._events.emit("download", **d))
+            self._dl_job = job
+        threading.Thread(target=job.run, name=f"download-{job.id}", daemon=True).start()
+        return {"ok": True, "cached": False, "jobId": job.id, "quality": quality}
+
+    def cancel_download(self) -> dict:
+        with self._dl_lock:
+            job = self._dl_job
+        if job is None or not job.running:
+            return {"ok": False, "message": "Tidak ada download yang berjalan."}
+        threading.Thread(target=job.cancel, name="download-cancel", daemon=True).start()
+        return {"ok": True}
+
+    def _shutdown(self) -> None:
+        """Dipanggil saat jendela ditutup: hentikan proses yang masih jalan."""
+        with self._dl_lock:
+            job = self._dl_job
+        if job is not None and job.running:
+            job.cancel()
+            job.wait(10)
+        with self._info_lock:
+            self._kill_info_proc_locked()

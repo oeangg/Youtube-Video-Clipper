@@ -43,6 +43,7 @@ def main() -> None:
         background_color="#0f1115",
     )
     api._attach_window(window)
+    window.events.closed += api._shutdown
     webview.start(debug="--debug" in sys.argv)
 
 

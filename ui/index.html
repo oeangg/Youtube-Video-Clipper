@@ -52,7 +52,7 @@
             <div class="quality-label">Pilih kualitas</div>
             <div class="quality-options" id="quality-options" role="radiogroup"></div>
             <div class="quality-actions">
-              <button class="btn btn-primary" id="btn-download" disabled title="Tersedia di step berikutnya">Download</button>
+              <button class="btn btn-primary" id="btn-download" disabled>Download</button>
             </div>
           </div>
         </div>
@@ -115,7 +115,12 @@
               <span id="progress-text">Menunggu…</span>
               <span id="progress-pct">0%</span>
             </div>
-            <div class="progress"><div class="progress-bar" id="progress-bar" style="width:0%"></div></div>
+            <div class="progress" id="progress"><div class="progress-bar" id="progress-bar" style="width:0%"></div></div>
+            <div class="progress-sub" id="progress-sub"></div>
+          </div>
+          <div class="file-ready" id="file-ready" hidden>
+            <div class="file-ready-title">✓ File siap</div>
+            <div class="file-ready-path" id="file-ready-path"></div>
           </div>
           <button class="btn btn-danger btn-block" id="btn-cancel" disabled>Batal</button>
           <div class="log" id="log"></div>
