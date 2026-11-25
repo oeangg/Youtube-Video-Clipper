@@ -12,8 +12,10 @@ import platform
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 from app import __version__, binaries, downloader, youtube
+from app.media_server import MediaServer
 from app.events import EventEmitter
 
 log = logging.getLogger(__name__)
@@ -35,6 +37,8 @@ class Api:
         self._info_proc: subprocess.Popen | None = None
         self._dl_lock = threading.Lock()
         self._dl_job: downloader.DownloadJob | None = None
+        self._media: MediaServer | None = None
+        self._media_lock = threading.Lock()
 
     def _attach_window(self, window) -> None:
         self._window = window
@@ -170,6 +174,31 @@ class Api:
         threading.Thread(target=job.cancel, name="download-cancel", daemon=True).start()
         return {"ok": True}
 
+    # ------------------------------------------------------------ preview
+
+    def _media_server(self) -> MediaServer:
+        with self._media_lock:
+            if self._media is None:
+                server = MediaServer()
+                server.start()
+                self._media = server
+            return self._media
+
+    def get_media_url(self, path: str) -> dict:
+        """URL http://127.0.0.1 untuk file di folder cache (dipakai <video>)."""
+        try:
+            p = Path(path).resolve()
+            root = downloader.cache_root().resolve()
+        except (OSError, TypeError, ValueError):
+            p, root = None, None
+        if p is None or not p.is_relative_to(root) or not p.is_file():
+            return {"ok": False, "message": "File media tidak ditemukan di cache. Coba download ulang."}
+        try:
+            return {"ok": True, "url": self._media_server().register(p)}
+        except OSError:
+            log.exception("Media server gagal")
+            return {"ok": False, "message": "Server preview lokal gagal dijalankan. Detail ada di file log."}
+
     def _shutdown(self) -> None:
         """Dipanggil saat jendela ditutup: hentikan proses yang masih jalan."""
         with self._dl_lock:
@@ -179,3 +208,7 @@ class Api:
             job.wait(10)
         with self._info_lock:
             self._kill_info_proc_locked()
+        with self._media_lock:
+            if self._media is not None:
+                self._media.stop()
+                self._media = None

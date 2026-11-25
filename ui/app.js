@@ -10,6 +10,15 @@ function log(msg, cls = "") {
   $("#log").prepend(el);
 }
 
+let toastTimer = 0;
+function showToast(message, kind = "") {
+  const el = $("#toast");
+  el.textContent = message;
+  el.className = "toast show" + (kind ? " " + kind : "");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = "toast" + (kind ? " " + kind : ""); }, 3200);
+}
+
 function setBridgeStatus(state, label) {
   const el = $("#bridge-status");
   el.classList.remove("ok", "err");
@@ -335,7 +344,14 @@ function onDownloadDone(path, sizeBytes, cached) {
   $("#file-ready-path").title = path;
   $("#file-ready").hidden = false;
   log(`${cached ? "Pakai cache" : "Download selesai"}: ${path}`, "ok");
-  // Preview pemutar dihubungkan di step berikutnya (lewat HTTP server lokal).
+  window.Editor.loadMedia({
+    path,
+    videoId: state.dlInfo?.id,
+    title: state.dlInfo?.title,
+    quality: state.dlQuality,
+    kind: ["m4a", "mp3"].includes(state.dlQuality) ? "audio" : "video",
+    thumbnail: state.dlInfo?.thumbnail,
+  });
 }
 
 eventHandlers.download = (ev) => {

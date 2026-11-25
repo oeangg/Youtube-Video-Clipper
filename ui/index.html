@@ -60,28 +60,66 @@
         <div class="card card-player" id="card-player">
           <div class="card-header">
             <h2>Player</h2>
-            <span class="muted" id="player-time">00:00:00.000 / 00:00:00.000</span>
+            <span class="muted ellipsis" id="player-source"></span>
           </div>
           <div class="player-wrap">
-            <video id="player" controls preload="metadata"></video>
+            <video id="player" preload="auto" playsinline></video>
             <div class="player-empty" id="player-empty">Video akan muncul di sini setelah di-download.</div>
+          </div>
+          <div class="player-controls">
+            <button class="icon-btn" id="btn-play" disabled title="Play / Pause (Spasi)"></button>
+            <button class="icon-btn text" id="btn-back" disabled title="Mundur 1 detik (←), Shift+← = 0,1 detik">−1s</button>
+            <button class="icon-btn text" id="btn-fwd" disabled title="Maju 1 detik (→), Shift+→ = 0,1 detik">+1s</button>
+            <div class="time-display">
+              <span id="time-current">00:00:00.000</span>
+              <span class="time-sep">/</span>
+              <span id="time-total">00:00:00.000</span>
+            </div>
+            <div class="spacer"></div>
+            <select class="input input-sm" id="playback-rate" disabled title="Kecepatan putar">
+              <option value="0.25">0.25×</option>
+              <option value="0.5">0.5×</option>
+              <option value="1" selected>1×</option>
+              <option value="1.5">1.5×</option>
+              <option value="2">2×</option>
+            </select>
+            <button class="icon-btn" id="btn-mute" disabled title="Bisukan / bunyikan"></button>
           </div>
         </div>
 
         <div class="card" id="card-timeline">
           <div class="card-header">
-            <h2>Timeline &amp; Segmen</h2>
+            <h2>Timeline &amp; Segmen <span class="muted count" id="segments-summary"></span></h2>
             <div class="actions">
-              <button class="btn btn-sm" id="btn-set-start" disabled>Set Start</button>
-              <button class="btn btn-sm" id="btn-set-end" disabled>Set End</button>
-              <button class="btn btn-sm btn-primary" id="btn-add-segment" disabled>+ Segmen</button>
+              <button class="btn btn-sm" id="btn-set-start" disabled title="Set start segmen terpilih ke posisi playhead (I)">Set Start <kbd>I</kbd></button>
+              <button class="btn btn-sm" id="btn-set-end" disabled title="Set end segmen terpilih ke posisi playhead (O)">Set End <kbd>O</kbd></button>
+              <button class="btn btn-sm btn-primary" id="btn-add-segment" disabled title="Tambah segmen baru mulai dari playhead">+ Segmen</button>
             </div>
           </div>
-          <div class="timeline" id="timeline">
-            <div class="timeline-track"></div>
+
+          <div class="timeline disabled" id="timeline">
+            <div class="tl-track" id="tl-track">
+              <div class="tl-ruler" id="tl-ruler"></div>
+              <div class="tl-lanes" id="tl-lanes"></div>
+              <div class="tl-playhead" id="tl-playhead"><div class="tl-playhead-knob"></div></div>
+            </div>
           </div>
-          <div class="segments empty" id="segments">
-            <div class="empty-text">Belum ada segmen.</div>
+          <div class="tl-hint">
+            Klik/seret timeline untuk seek · seret tepi segmen untuk ubah start/end, seret badannya untuk geser ·
+            <kbd>Spasi</kbd> play/pause · <kbd>←</kbd>/<kbd>→</kbd> ±1 dtk · <kbd>Shift</kbd>+panah ±0,1 dtk ·
+            <kbd>I</kbd>/<kbd>O</kbd> set start/end · <kbd>Esc</kbd> batal pilih
+          </div>
+
+          <div class="segment-warning" id="segment-warning" hidden></div>
+
+          <div class="segments" id="segments">
+            <div class="empty-text" id="segments-empty">
+              Belum ada segmen. Tekan <kbd>I</kbd> di posisi awal klip lalu <kbd>O</kbd> di posisi akhir, atau klik <b>+ Segmen</b>.
+            </div>
+            <div class="seg-head" id="seg-head" hidden>
+              <span></span><span>Nama</span><span>Start</span><span>End</span><span>Durasi</span><span></span>
+            </div>
+            <div class="segment-list" id="segment-list"></div>
           </div>
         </div>
       </section>
@@ -140,6 +178,11 @@
     </footer>
   </div>
 
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="lib/timeutil.js"></script>
+  <script src="lib/segments.js"></script>
   <script src="app.js"></script>
+  <script src="editor.js"></script>
 </body>
 </html>
