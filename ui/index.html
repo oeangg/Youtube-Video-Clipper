@@ -21,6 +21,16 @@
       <div class="bridge-status" id="bridge-status" title="Status koneksi ke backend Python">
         <span class="dot"></span><span class="label">Menghubungkan…</span>
       </div>
+      <div class="menu" id="help-menu">
+        <button class="btn btn-ghost" id="btn-help" aria-haspopup="menu" aria-expanded="false">Bantuan ▾</button>
+        <div class="menu-list" id="help-list" role="menu" hidden>
+          <button role="menuitem" data-action="open-log">Buka log</button>
+          <button role="menuitem" data-action="open-data">Buka folder data aplikasi</button>
+          <button role="menuitem" data-action="clear-cache">Bersihkan cache… <span class="menu-meta" id="menu-cache-size"></span></button>
+          <div class="menu-sep"></div>
+          <button role="menuitem" data-action="about">Tentang YT Clipper</button>
+        </div>
+      </div>
     </header>
 
     <div class="banner banner-error hidden" id="bin-banner" role="alert">
@@ -189,11 +199,20 @@
         <span class="bin" data-name="deno"><span class="dot"></span>deno <b class="ver">…</b></span>
       </div>
       <span class="footer-msg" id="footer-msg"></span>
+      <button class="btn btn-sm btn-ghost" id="btn-cache" disabled title="Bersihkan file unduhan di cache">Cache: …</button>
       <button class="btn btn-sm" id="btn-update-ytdlp" disabled>Update yt-dlp</button>
     </footer>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <div class="modal-backdrop" id="modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <h3 id="modal-title"></h3>
+      <div class="modal-body" id="modal-body"></div>
+      <div class="modal-actions" id="modal-actions"></div>
+    </div>
+  </div>
 
   <script src="lib/timeutil.js"></script>
   <script src="lib/segments.js"></script>

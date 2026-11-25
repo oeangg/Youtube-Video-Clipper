@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import logging
+import platform
+import sys
+import threading
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -27,7 +30,20 @@ def setup_logging(level: int = logging.INFO) -> Path:
     fh.setFormatter(fmt)
     root.addHandler(fh)
 
-    sh = logging.StreamHandler()
-    sh.setFormatter(fmt)
-    root.addHandler(sh)
+    if sys.stderr is not None:  # build PyInstaller tanpa console tidak punya stderr
+        sh = logging.StreamHandler()
+        sh.setFormatter(fmt)
+        root.addHandler(sh)
+
+    def log_uncaught(exc_type, exc, tb):
+        logging.getLogger("uncaught").critical("Exception tak tertangani", exc_info=(exc_type, exc, tb))
+
+    def log_thread_uncaught(args):
+        logging.getLogger("uncaught").critical("Exception tak tertangani di thread %s",
+                                               getattr(args.thread, "name", "?"),
+                                               exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
+
+    sys.excepthook = log_uncaught
+    threading.excepthook = log_thread_uncaught
+    logging.getLogger(__name__).info("Python %s, %s", platform.python_version(), platform.platform())
     return path

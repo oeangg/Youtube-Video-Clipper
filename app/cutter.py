@@ -12,6 +12,7 @@ import logging
 import math
 import re
 import subprocess
+import sys
 import threading
 import time
 import unicodedata
@@ -57,6 +58,21 @@ def output_stem(title: str, segment_name: str) -> str:
     seg = sanitize_filename(segment_name, MAX_SEGMENT_NAME)
     t = sanitize_filename(title or "", MAX_TITLE, fallback="")
     return f"{t} - {seg}" if t else seg
+
+
+MAX_PATH_WINDOWS = 240  # di bawah MAX_PATH (260) supaya aman untuk ffmpeg & Explorer
+MAX_FILENAME = 255
+_SUFFIX_RESERVE = 6  # ruang untuk " (99)"
+
+
+def fit_stem(directory: Path, stem: str, ext: str) -> str:
+    """Potong stem supaya nama file & path lengkap tidak melebihi batas OS."""
+    limit = MAX_FILENAME - len(ext) - 1 - _SUFFIX_RESERVE
+    if sys.platform == "win32":
+        limit = min(limit, MAX_PATH_WINDOWS - len(str(directory)) - 1 - len(ext) - 1 - _SUFFIX_RESERVE)
+    if limit < 8:
+        raise CutError("Path folder output terlalu panjang. Pilih folder dengan path yang lebih pendek.")
+    return stem if len(stem) <= limit else stem[:limit].rstrip(" .-") or "klip"
 
 
 def unique_path(directory: Path, stem: str, ext: str, taken: set[str] | None = None) -> Path:
@@ -222,7 +238,8 @@ class CutJob:
             for i, seg in enumerate(self.segments):
                 if self._cancelled.is_set():
                     break
-                out = unique_path(self.output_dir, output_stem(self.title, seg["name"]), ext, taken)
+                stem = fit_stem(self.output_dir, output_stem(self.title, seg["name"]), ext)
+                out = unique_path(self.output_dir, stem, ext, taken)
                 self._emit(status="progress", index=i, segmentName=seg["name"], segmentPercent=0,
                            overall=round(done_dur / total * 100, 1), speed=None)
                 res = self._cut_one(ffmpeg, i, seg, out, done_dur, total)
@@ -255,8 +272,7 @@ class CutJob:
         log.info("[%s] segmen %d '%s' %.3f-%.3f -> %s", self.id, index + 1, seg["name"],
                  seg["start"], seg["end"], out.name)
         log.debug("cmd: %s", cmd)
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                stdin=subprocess.DEVNULL, **binaries.popen_kwargs())
+        proc = binaries.popen(cmd, stderr=subprocess.STDOUT)
         with self._lock:
             self._proc = proc
         if self._cancelled.is_set():

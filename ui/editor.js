@@ -626,6 +626,7 @@
 
   document.addEventListener("keydown", (e) => {
     if (isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey || !ed.ready) return;
+    if (document.body.classList.contains("modal-open")) return;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     switch (key) {
       case " ":
@@ -657,10 +658,33 @@
     if (e.key === " " && e.target.tagName === "BUTTON" && ed.ready) e.preventDefault();
   });
 
+  function unload() {
+    stopPreview();
+    video.pause();
+    video.removeAttribute("src");
+    video.removeAttribute("poster");
+    video.load(); // putuskan koneksi ke server preview
+    ed.ready = false;
+    ed.videoId = null;
+    ed.store = null;
+    ed.duration = 0;
+    ed.selectedId = null;
+    setControlsEnabled(false);
+    $("#player-empty").classList.remove("hidden");
+    $("#player-source").textContent = "";
+    $("#time-current").textContent = formatTime(0);
+    $("#time-total").textContent = formatTime(0);
+    renderRuler();
+    renderAll();
+    updateSummary([], new Map());
+    updateTime();
+  }
+
   // ------------------------------------------------------------ API untuk app.js
 
   window.Editor = {
     loadMedia,
+    unload,
     /** Segmen video yang sedang dibuka (salinan). */
     segments: () => (ed.store ? ed.store.list() : []),
     get duration() { return ed.duration; },

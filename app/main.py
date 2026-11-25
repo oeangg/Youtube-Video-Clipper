@@ -12,7 +12,7 @@ if __package__ in (None, ""):
 
 import webview  # noqa: E402
 
-from app import __version__, paths  # noqa: E402
+from app import __version__, binaries, paths  # noqa: E402
 from app.api import Api  # noqa: E402
 from app.logs import setup_logging  # noqa: E402
 
@@ -27,6 +27,7 @@ def ui_index() -> Path:
 def main() -> None:
     log_path = setup_logging()
     log.info("YT Clipper %s mulai (log: %s)", __version__, log_path)
+    binaries.enable_kill_on_exit()
 
     index = ui_index()
     if not index.exists():
@@ -44,7 +45,11 @@ def main() -> None:
     )
     api._attach_window(window)
     window.events.closed += api._shutdown
-    webview.start(debug="--debug" in sys.argv)
+    try:
+        webview.start(debug="--debug" in sys.argv)
+    finally:
+        api._shutdown()
+        log.info("YT Clipper ditutup")
 
 
 if __name__ == "__main__":

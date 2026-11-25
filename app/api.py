@@ -7,6 +7,7 @@ berat (yt-dlp), method langsung return lalu hasilnya dikirim sebagai event lewat
 
 from __future__ import annotations
 
+import importlib.metadata
 import logging
 import os
 import platform
@@ -18,7 +19,7 @@ from pathlib import Path
 
 import webview
 
-from app import __version__, binaries, cutter, downloader, settings, youtube
+from app import __version__, binaries, cutter, downloader, logs, paths, settings, youtube
 from app.media_server import MediaServer
 from app.events import EventEmitter
 
@@ -45,6 +46,7 @@ class Api:
         self._media_lock = threading.Lock()
         self._cut_lock = threading.Lock()
         self._cut_job: cutter.CutJob | None = None
+        self._client_errors = 0
 
     def _attach_window(self, window) -> None:
         self._window = window
@@ -73,6 +75,8 @@ class Api:
             return {"ok": False, "message": "Gagal memeriksa binary. Lihat file log untuk detail."}
 
     def update_ytdlp(self) -> dict:
+        if self._busy_message():
+            return {"ok": False, "message": "Tunggu download/potong selesai dulu sebelum update yt-dlp."}
         try:
             return binaries.update_ytdlp()
         except Exception:  # noqa: BLE001
@@ -102,16 +106,10 @@ class Api:
                          name=f"info-{req}", daemon=True).start()
         return {"ok": True, "requestId": req, "url": norm}
 
-    def cancel_info(self) -> dict:
-        with self._info_lock:
-            self._info_seq += 1
-            self._kill_info_proc_locked()
-        return {"ok": True}
-
     def _kill_info_proc_locked(self) -> None:
         proc, self._info_proc = self._info_proc, None
-        if proc is not None and proc.poll() is None:
-            proc.kill()
+        if proc is not None:
+            binaries.kill_tree(proc)
 
     def _info_worker(self, req: int, url: str) -> None:
         def register(proc: subprocess.Popen) -> bool:
@@ -246,10 +244,10 @@ class Api:
             if target.is_file():
                 if sys.platform == "win32":
                     explorer = Path(os.environ.get("SystemRoot", "C:\\Windows")) / "explorer.exe"
-                    subprocess.Popen([str(explorer), "/select,", str(target)])
+                    binaries.open_detached([explorer, "/select,", target])
                     return {"ok": True}
                 if sys.platform == "darwin":
-                    subprocess.Popen(["open", "-R", str(target)])
+                    binaries.open_detached(["open", "-R", target])
                     return {"ok": True}
                 target = target.parent
             if not target.is_dir():
@@ -257,9 +255,9 @@ class Api:
             if sys.platform == "win32":
                 os.startfile(str(target))  # noqa: S606 - hanya folder
             elif sys.platform == "darwin":
-                subprocess.Popen(["open", str(target)])
+                binaries.open_detached(["open", target])
             else:
-                subprocess.Popen(["xdg-open", str(target)])
+                binaries.open_detached(["xdg-open", target])
             return {"ok": True}
         except OSError:
             log.exception("Gagal membuka folder %s", target)
@@ -322,8 +320,89 @@ class Api:
             return None
         return p if p.is_relative_to(root) and p.is_file() else None
 
+    def _busy_message(self) -> str | None:
+        with self._dl_lock:
+            if self._dl_job is not None and self._dl_job.running:
+                return "Download sedang berjalan."
+        with self._cut_lock:
+            if self._cut_job is not None and self._cut_job.running:
+                return "Proses potong sedang berjalan."
+        return None
+
+    # ------------------------------------------------------------ cache
+
+    def get_cache_info(self) -> dict:
+        try:
+            return {"ok": True, **downloader.cache_info()}
+        except OSError:
+            log.exception("Gagal membaca ukuran cache")
+            return {"ok": False, "message": "Gagal membaca ukuran cache."}
+
+    def clear_cache(self) -> dict:
+        busy = self._busy_message()
+        if busy:
+            return {"ok": False, "message": f"{busy} Tunggu selesai dulu sebelum membersihkan cache."}
+        with self._media_lock:
+            if self._media is not None:
+                self._media.forget_all()
+        try:
+            res = downloader.clear_cache()
+            info = downloader.cache_info()
+        except OSError:
+            log.exception("Gagal membersihkan cache")
+            return {"ok": False, "message": "Gagal membersihkan cache. Detail ada di file log."}
+        message = None
+        if res["failed"]:
+            message = "Sebagian file cache sedang dipakai sehingga tidak terhapus. Coba lagi sebentar lagi."
+        return {"ok": True, "message": message, **res, **info}
+
+    # ------------------------------------------------------------ bantuan
+
+    def get_about(self) -> dict:
+        try:
+            webview_version = importlib.metadata.version("pywebview")
+        except importlib.metadata.PackageNotFoundError:
+            webview_version = "?"
+        return {
+            "ok": True,
+            "app": __version__,
+            "python": platform.python_version(),
+            "pywebview": webview_version,
+            "os": platform.platform(terse=True),
+            "dataDir": str(paths.app_data_dir()),
+            "logFile": str(logs.log_file()),
+        }
+
+    def open_log(self) -> dict:
+        path = logs.log_file()
+        try:
+            path.touch(exist_ok=True)
+            if sys.platform == "win32":
+                notepad = Path(os.environ.get("SystemRoot", "C:\\Windows")) / "System32" / "notepad.exe"
+                binaries.open_detached([notepad, path])
+            elif sys.platform == "darwin":
+                binaries.open_detached(["open", "-t", path])
+            else:
+                binaries.open_detached(["xdg-open", path])
+            return {"ok": True, "path": str(path)}
+        except OSError:
+            log.exception("Gagal membuka log")
+            return {"ok": False, "message": f"Gagal membuka log. Lokasinya: {path}"}
+
+    def open_data_folder(self) -> dict:
+        return self.open_folder(str(paths.app_data_dir()))
+
+    def log_client_error(self, message: str) -> dict:
+        """Error JavaScript dari UI ikut dicatat ke file log (dibatasi supaya tidak membanjiri)."""
+        self._client_errors += 1
+        if self._client_errors <= 50:
+            log.error("[UI] %s", str(message)[:2000])
+        return {"ok": True}
+
     def _shutdown(self) -> None:
-        """Dipanggil saat jendela ditutup: hentikan proses yang masih jalan."""
+        """Dipanggil saat jendela ditutup: hentikan semua proses yang masih jalan."""
+        # Jendela sudah/akan di-dispose; jangan kirim event lagi ke WebView.
+        self._events.attach(None)
         with self._dl_lock:
             dl_job = self._dl_job
         with self._cut_lock:
@@ -338,3 +417,4 @@ class Api:
             if self._media is not None:
                 self._media.stop()
                 self._media = None
+        binaries.kill_all()  # jaring pengaman: proses apa pun yang masih tersisa

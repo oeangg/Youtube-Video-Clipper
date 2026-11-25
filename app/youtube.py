@@ -234,16 +234,15 @@ def fetch_info(url: str, on_start: Callable[[subprocess.Popen], bool] | None = N
     cmd = binaries.ytdlp_cmd("-J", "--no-playlist", "--ignore-config", "--no-warnings",
                              "--encoding", "utf-8", url)
     log.info("get_info: %s", url)
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            stdin=subprocess.DEVNULL, **binaries.subprocess_flags())
+    proc = binaries.popen(cmd)
     if on_start is not None and on_start(proc) is False:
-        proc.kill()
+        binaries.kill_tree(proc)
         proc.communicate()
         raise InfoError("Dibatalkan.")
     try:
         out, err = proc.communicate(timeout=INFO_TIMEOUT)
     except subprocess.TimeoutExpired:
-        proc.kill()
+        binaries.kill_tree(proc)
         proc.communicate()
         log.error("yt-dlp -J timeout untuk %s", url)
         raise InfoError("Waktu habis saat menghubungi YouTube. Periksa koneksi internet lalu coba lagi.")

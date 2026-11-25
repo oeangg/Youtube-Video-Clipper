@@ -10,6 +10,33 @@ function log(msg, cls = "") {
   $("#log").prepend(el);
 }
 
+// ---------- Kunci aksi (cegah dobel klik) ----------
+
+/** Nama aksi async yang sedang berjalan; tombolnya dikunci lewat updateBusyUI(). */
+const pending = new Set();
+
+async function guarded(name, fn) {
+  if (pending.has(name)) return undefined;
+  pending.add(name);
+  updateBusyUI();
+  try {
+    return await fn();
+  } finally {
+    pending.delete(name);
+    updateBusyUI();
+  }
+}
+
+// ---------- Error JS ikut dicatat ke file log ----------
+
+function reportClientError(message) {
+  try {
+    window.pywebview?.api?.log_client_error(String(message).slice(0, 2000));
+  } catch { /* abaikan */ }
+}
+window.addEventListener("error", (e) => reportClientError(`${e.message} @ ${e.filename}:${e.lineno}:${e.colno}`));
+window.addEventListener("unhandledrejection", (e) => reportClientError(`Promise: ${e.reason?.stack || e.reason}`));
+
 let toastTimer = 0;
 function showToast(message, kind = "") {
   const el = $("#toast");
@@ -81,10 +108,12 @@ function renderBinaries(status) {
 
 let binaryStatus = null;
 
-async function refreshBinaries() {
+function refreshBinaries() {
+  return guarded("binaries", refreshBinariesNow);
+}
+
+async function refreshBinariesNow() {
   setFooterMsg("Memeriksa binary…");
-  $("#btn-update-ytdlp").disabled = true;
-  $("#btn-recheck").disabled = true;
   try {
     const st = await window.pywebview.api.get_binary_status();
     if (!st.ok) {
@@ -103,16 +132,10 @@ async function refreshBinaries() {
   } catch (err) {
     showBanner(`Gagal memeriksa binary: ${err}`);
     setFooterMsg("Gagal memeriksa binary", "err");
-  } finally {
-    $("#btn-recheck").disabled = false;
-    $("#btn-update-ytdlp").disabled = !(binaryStatus?.binaries?.["yt-dlp"]?.found);
   }
 }
 
 async function updateYtdlp() {
-  const btn = $("#btn-update-ytdlp");
-  btn.disabled = true;
-  btn.textContent = "Mengupdate…";
   setFooterMsg("Mengecek update yt-dlp…");
   try {
     const res = await window.pywebview.api.update_ytdlp();
@@ -126,18 +149,16 @@ async function updateYtdlp() {
     }
   } catch (err) {
     setFooterMsg(`Update gagal: ${err}`, "err");
-  } finally {
-    btn.textContent = "Update yt-dlp";
-    btn.disabled = false;
   }
 }
 
-$("#btn-update-ytdlp").addEventListener("click", updateYtdlp);
+$("#btn-update-ytdlp").addEventListener("click", () => guarded("updateYtdlp", updateYtdlp));
 $("#btn-recheck").addEventListener("click", refreshBinaries);
 
 function onBridgeReady() {
   testBridge();
   loadSettings();
+  refreshCacheInfo();
   refreshBinaries();
 }
 
@@ -147,7 +168,7 @@ const eventHandlers = {};
 window.__onPyEvent = (event) => {
   const handler = eventHandlers[event?.type];
   if (handler) {
-    try { handler(event); } catch (err) { console.error(err); }
+    try { handler(event); } catch (err) { console.error(err); reportClientError(err?.stack || err); }
   } else {
     console.warn("Event tanpa handler:", event);
   }
@@ -284,8 +305,8 @@ async function fetchInfo() {
 
 $("#url-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  if (!window.pywebview?.api) return;
-  fetchInfo();
+  if (!window.pywebview?.api || state.infoRequestId) return;
+  guarded("fetch", fetchInfo);
 });
 
 // ---------- Download ----------
@@ -313,16 +334,29 @@ function updateBusyUI() {
   const busy = downloading || cutting;
 
   const dl = $("#btn-download");
-  dl.disabled = busy || !state.info;
+  dl.disabled = busy || !state.info || pending.has("download");
   dl.innerHTML = downloading ? '<span class="spinner"></span>Mengunduh…' : "Download";
 
   const cancel = $("#btn-cancel");
   cancel.disabled = !busy || state.cancelling;
   cancel.textContent = state.cancelling ? "Membatalkan…" : "Batal";
 
+  const upd = $("#btn-update-ytdlp");
+  upd.disabled = busy || pending.has("updateYtdlp") || pending.has("binaries")
+    || !(typeof binaryStatus !== "undefined" && binaryStatus?.binaries?.["yt-dlp"]?.found);
+  upd.textContent = pending.has("updateYtdlp") ? "Mengupdate…" : "Update yt-dlp";
+  upd.title = busy ? "Tunggu download/potong selesai dulu" : "";
+  $("#btn-recheck").disabled = pending.has("binaries");
+
+  const cacheLocked = busy || pending.has("clearCache") || !state.cache;
+  $("#btn-cache").disabled = cacheLocked;
+  $("#btn-cache").title = busy ? "Tunggu download/potong selesai dulu" : "Bersihkan file unduhan di cache";
+  document.querySelector('#help-list [data-action="clear-cache"]').disabled = busy || pending.has("clearCache");
+  $("#btn-open-folder").disabled = pending.has("openFolder");
+
   const count = window.Editor ? window.Editor.segments().length : 0;
   const cut = $("#btn-cut");
-  cut.disabled = busy || !state.media || count === 0 || !state.settings;
+  cut.disabled = busy || !state.media || count === 0 || !state.settings || pending.has("cut");
   cut.innerHTML = cutting
     ? '<span class="spinner"></span>Memotong…'
     : count > 1 ? `Potong ${count} Segmen` : "Potong Segmen";
@@ -331,7 +365,7 @@ function updateBusyUI() {
     : count === 0 ? "Buat minimal satu segmen di timeline." : "";
   $("#cut-hint").hidden = !$("#cut-hint").textContent;
 
-  $("#btn-choose-dir").disabled = cutting || !state.settings;
+  $("#btn-choose-dir").disabled = cutting || !state.settings || pending.has("chooseDir");
   for (const el of document.querySelectorAll('input[name="cut-mode"], input[name="audio-format"]')) {
     el.disabled = cutting;
   }
@@ -372,6 +406,7 @@ function onDownloadDone(path, sizeBytes, cached) {
   $("#file-ready-path").title = path;
   $("#file-ready").hidden = false;
   log(`${cached ? "Pakai cache" : "Download selesai"}: ${path}`, "ok");
+  refreshCacheInfo();
   window.Editor.loadMedia({
     path,
     videoId: state.dlInfo?.id,
@@ -463,8 +498,8 @@ async function cancelActive() {
   }
 }
 
-$("#btn-download").addEventListener("click", startDownload);
-$("#btn-cancel").addEventListener("click", cancelActive);
+$("#btn-download").addEventListener("click", () => guarded("download", startDownload));
+$("#btn-cancel").addEventListener("click", () => guarded("cancel", cancelActive));
 
 // ---------- Output & potong ----------
 
@@ -538,7 +573,7 @@ for (const el of document.querySelectorAll('input[name="audio-format"]')) {
   el.addEventListener("change", () => { updateOutputOptions(); saveSetting({ audioFormat: el.value }); });
 }
 
-$("#btn-choose-dir").addEventListener("click", async () => {
+$("#btn-choose-dir").addEventListener("click", () => guarded("chooseDir", async () => {
   const res = await window.pywebview.api.choose_output_dir();
   if (!res.ok) {
     showToast(res.message, "err");
@@ -547,7 +582,7 @@ $("#btn-choose-dir").addEventListener("click", async () => {
     applySettings(res.settings);
     log(`Folder output: ${res.settings.outputDir}`, "ok");
   }
-});
+}));
 
 document.addEventListener("segmentschange", updateBusyUI);
 
@@ -665,15 +700,200 @@ async function startCut() {
   }
 }
 
-$("#btn-cut").addEventListener("click", startCut);
-$("#btn-open-folder").addEventListener("click", () => window.pywebview.api.open_folder(state.lastOutputDir));
+$("#btn-cut").addEventListener("click", () => guarded("cut", startCut));
+$("#btn-open-folder").addEventListener("click", () => guarded("openFolder", async () => {
+  const res = await window.pywebview.api.open_folder(state.lastOutputDir);
+  if (!res.ok) showToast(res.message, "err");
+}));
 
 // Tempel link langsung ambil info (kalau input sebelumnya kosong).
 $("#url-input").addEventListener("paste", (e) => {
   const before = e.target.value.trim();
   setTimeout(() => {
-    if (!before && e.target.value.trim() && !state.infoRequestId) fetchInfo();
+    if (!before && e.target.value.trim() && !state.infoRequestId) guarded("fetch", fetchInfo);
   }, 0);
+});
+
+// ---------- Modal ----------
+
+let modalResolve = null;
+
+/** Tampilkan dialog. body: array string/Node. actions: [{label, value, kind}]. Resolve dengan value (Esc = null). */
+function openModal({ title, body, actions }) {
+  closeModal(null);
+  $("#modal-title").textContent = title;
+  const bodyEl = $("#modal-body");
+  bodyEl.replaceChildren(...body.map((b) => {
+    if (typeof b !== "string") return b;
+    const p = document.createElement("p");
+    p.textContent = b;
+    return p;
+  }));
+  const actionsEl = $("#modal-actions");
+  actionsEl.replaceChildren();
+  let primary = null;
+  for (const a of actions) {
+    const btn = document.createElement("button");
+    btn.className = "btn" + (a.kind === "danger" ? " btn-danger-solid" : a.kind === "primary" ? " btn-primary" : "");
+    btn.textContent = a.label;
+    btn.addEventListener("click", () => closeModal(a.value));
+    actionsEl.append(btn);
+    if (a.kind) primary = btn;
+  }
+  $("#modal").hidden = false;
+  document.body.classList.add("modal-open");
+  (primary || actionsEl.lastElementChild)?.focus();
+  return new Promise((resolve) => { modalResolve = resolve; });
+}
+
+function closeModal(value) {
+  if ($("#modal").hidden) return;
+  $("#modal").hidden = true;
+  document.body.classList.remove("modal-open");
+  const resolve = modalResolve;
+  modalResolve = null;
+  resolve?.(value);
+}
+
+$("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(null); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("#modal").hidden) {
+    e.preventDefault();
+    closeModal(null);
+  }
+});
+
+// ---------- Cache ----------
+
+state.cache = null;
+
+function formatSize(n) {
+  return n ? formatBytes(n).replace("~", "") : "0 B";
+}
+
+async function refreshCacheInfo() {
+  try {
+    const res = await window.pywebview.api.get_cache_info();
+    if (!res.ok) return;
+    state.cache = res;
+    $("#btn-cache").textContent = `Cache: ${formatSize(res.bytes)}`;
+    $("#menu-cache-size").textContent = formatSize(res.bytes);
+  } catch (err) {
+    reportClientError(`get_cache_info: ${err}`);
+  } finally {
+    updateBusyUI();
+  }
+}
+
+async function clearCacheFlow() {
+  await refreshCacheInfo();
+  if (!state.cache?.bytes) {
+    showToast("Cache sudah kosong.");
+    return;
+  }
+  const size = formatSize(state.cache.bytes);
+  const ok = await openModal({
+    title: "Bersihkan cache?",
+    body: [
+      `File unduhan dari ${state.cache.videos} video (${size}) akan dihapus dari cache.`,
+      "Klip hasil potong di folder output TIDAK ikut terhapus. Video yang sedang dibuka di player akan ditutup; " +
+        "segmennya tetap diingat selama aplikasi masih terbuka.",
+    ],
+    actions: [{ label: "Batal", value: false }, { label: `Hapus ${size}`, value: true, kind: "danger" }],
+  });
+  if (!ok) return;
+  if (state.dlJobId || state.cutJobId) {
+    showToast("Tunggu download/potong selesai dulu.", "err");
+    return;
+  }
+  window.Editor.unload();
+  state.media = null;
+  $("#file-ready").hidden = true;
+  updateOutputOptions();
+  const res = await window.pywebview.api.clear_cache();
+  if (!res.ok) {
+    showToast(res.message, "err");
+    log(res.message, "err");
+  } else {
+    const msg = `Cache dibersihkan, ${formatSize(res.freedBytes)} dibebaskan.`;
+    showToast(res.message ? `${msg} ${res.message}` : msg, res.message ? "err" : "ok");
+    log(msg, "ok");
+  }
+  await refreshCacheInfo();
+}
+
+$("#btn-cache").addEventListener("click", () => guarded("clearCache", clearCacheFlow));
+
+// ---------- Menu Bantuan & Tentang ----------
+
+function setHelpMenu(open) {
+  $("#help-list").hidden = !open;
+  $("#btn-help").setAttribute("aria-expanded", String(open));
+  if (open) refreshCacheInfo();
+}
+
+$("#btn-help").addEventListener("click", (e) => {
+  e.stopPropagation();
+  setHelpMenu($("#help-list").hidden);
+});
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("#help-menu")) setHelpMenu(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("#help-list").hidden) setHelpMenu(false);
+});
+
+async function openLog() {
+  const res = await window.pywebview.api.open_log();
+  if (!res.ok) showToast(res.message, "err");
+}
+
+async function showAbout() {
+  const about = await window.pywebview.api.get_about();
+  if (!about.ok) return;
+  const bins = (typeof binaryStatus !== "undefined" && binaryStatus?.binaries) || {};
+  const rows = [
+    ["YT Clipper", about.app],
+    ["yt-dlp", bins["yt-dlp"]?.version],
+    ["ffmpeg", bins.ffmpeg?.version],
+    ["ffprobe", bins.ffprobe?.version],
+    ["deno", bins.deno?.version],
+    ["Python", about.python],
+    ["pywebview", about.pywebview],
+    ["Sistem", about.os],
+    ["Folder data", about.dataDir],
+    ["File log", about.logFile],
+  ];
+  const table = document.createElement("table");
+  table.className = "about-table";
+  for (const [k, v] of rows) {
+    const tr = document.createElement("tr");
+    const th = document.createElement("th");
+    th.textContent = k;
+    const td = document.createElement("td");
+    td.textContent = v || "tidak ditemukan";
+    if (!v) td.className = "missing";
+    tr.append(th, td);
+    table.append(tr);
+  }
+  const action = await openModal({
+    title: "Tentang YT Clipper",
+    body: ["Download video YouTube dan potong jadi beberapa klip.", table],
+    actions: [{ label: "Buka log", value: "log" }, { label: "Tutup", value: null, kind: "primary" }],
+  });
+  if (action === "log") openLog();
+}
+
+$("#help-list").addEventListener("click", (e) => {
+  const item = e.target.closest("[data-action]");
+  if (!item || item.disabled) return;
+  setHelpMenu(false);
+  switch (item.dataset.action) {
+    case "open-log": guarded("openLog", openLog); break;
+    case "open-data": guarded("openData", () => window.pywebview.api.open_data_folder()); break;
+    case "clear-cache": guarded("clearCache", clearCacheFlow); break;
+    case "about": guarded("about", showAbout); break;
+  }
 });
 
 // pywebview menyuntikkan window.pywebview.api secara async.

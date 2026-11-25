@@ -102,6 +102,46 @@ def rmtree_retry(path: Path, attempts: int = 15, delay: float = 0.2) -> bool:
     return False
 
 
+def _size_of(path: Path) -> int:
+    if path.is_file():
+        return path.stat().st_size
+    total = 0
+    for p in path.rglob("*"):
+        try:
+            if p.is_file():
+                total += p.stat().st_size
+        except OSError:
+            pass
+    return total
+
+
+def cache_info() -> dict:
+    root = cache_root()
+    videos = [p for p in root.iterdir() if p.is_dir()]
+    return {"bytes": _size_of(root), "videos": len(videos), "path": str(root)}
+
+
+def clear_cache() -> dict:
+    """Hapus seluruh isi cache. File yang sedang dipakai dilewati dan dilaporkan."""
+    freed, failed = 0, []
+    for child in cache_root().iterdir():
+        size = _size_of(child)
+        if child.is_dir():
+            ok = rmtree_retry(child, attempts=10)
+        else:
+            try:
+                child.unlink()
+                ok = True
+            except OSError:
+                ok = False
+        if ok:
+            freed += size
+        else:
+            failed.append(child.name)
+    log.info("Cache dibersihkan: %d byte dibebaskan, gagal: %s", freed, failed)
+    return {"freedBytes": freed, "failed": failed}
+
+
 # ---------------------------------------------------------------- command
 
 def format_args(quality: str) -> list[str]:
@@ -284,8 +324,7 @@ class DownloadJob:
 
         if self._cancelled.is_set():
             return None
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                stdin=subprocess.DEVNULL, **binaries.popen_kwargs())
+        proc = binaries.popen(cmd, stderr=subprocess.STDOUT)
         with self._lock:
             self._proc = proc
         if self._cancelled.is_set():

@@ -181,6 +181,12 @@ class MediaServer:
                 self._files[token] = path
         return f"{self.base_url}/media/{token}/{quote(path.name)}"
 
+    def forget_all(self) -> None:
+        """Cabut semua URL yang pernah dibuat (mis. sebelum cache dihapus)."""
+        with self._lock:
+            self._files.clear()
+            self._tokens.clear()
+
     def lookup(self, token: str) -> Path | None:
         with self._lock:
             return self._files.get(token)

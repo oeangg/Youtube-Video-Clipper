@@ -31,7 +31,7 @@ def test_copies_to_app_data(env):
     copied = binaries.ensure_installed()
     assert sorted(copied) == sorted(binaries.BINARIES)
     assert binaries.get_path("ffmpeg") == dst / binaries.exe_name("ffmpeg")
-    assert binaries.missing() == []
+    assert all(binaries.find(n) for n in binaries.BINARIES)
 
 
 def test_updated_ytdlp_not_overwritten(env):

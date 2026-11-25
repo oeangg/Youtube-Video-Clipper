@@ -151,10 +151,6 @@ def deno_path() -> Path:
     return get_path("deno")
 
 
-def missing() -> list[str]:
-    return [n for n in BINARIES if find(n) is None]
-
-
 def missing_message(names: list[str]) -> str:
     joined = ", ".join(names)
     if paths.is_frozen():
@@ -201,17 +197,114 @@ def kill_tree(proc: subprocess.Popen) -> None:
             pass
 
 
-def run_capture(cmd: list[str], timeout: float = 30) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [str(c) for c in cmd],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout,
-        stdin=subprocess.DEVNULL,
-        **subprocess_flags(),
-    )
+# Semua proses eksternal dijalankan lewat popen() supaya tercatat dan bisa dimatikan
+# sekaligus saat aplikasi ditutup (kill_all). Selalu berupa list argumen, tanpa shell.
+_live: set[subprocess.Popen] = set()
+_live_lock = threading.Lock()
+
+
+def popen(cmd: list, *, stdout=subprocess.PIPE, stderr=subprocess.PIPE) -> subprocess.Popen:
+    proc = subprocess.Popen([str(c) for c in cmd], stdin=subprocess.DEVNULL, stdout=stdout,
+                            stderr=stderr, **popen_kwargs())
+    with _live_lock:
+        _live.difference_update([p for p in _live if p.poll() is not None])
+        _live.add(proc)
+    return proc
+
+
+def live_processes() -> list[subprocess.Popen]:
+    with _live_lock:
+        return [p for p in _live if p.poll() is None]
+
+
+def kill_all() -> int:
+    """Matikan semua proses eksternal yang masih berjalan. Return jumlah yang dimatikan."""
+    procs = live_processes()
+    for p in procs:
+        kill_tree(p)
+    if procs:
+        log.info("Mematikan %d proses yang masih berjalan", len(procs))
+    return len(procs)
+
+
+def run_capture(cmd: list, timeout: float = 30) -> subprocess.CompletedProcess:
+    """Jalankan sampai selesai dan tangkap output (teks UTF-8). Raise TimeoutExpired kalau kelamaan."""
+    proc = popen(cmd)
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        kill_tree(proc)
+        proc.communicate()
+        raise
+    return subprocess.CompletedProcess(proc.args, proc.returncode,
+                                       out.decode("utf-8", errors="replace"),
+                                       err.decode("utf-8", errors="replace"))
+
+
+_job_handle = None
+
+
+def enable_kill_on_exit() -> bool:
+    """Windows: masukkan proses app ke Job Object dengan KILL_ON_JOB_CLOSE.
+
+    Semua anak proses (yt-dlp, ffmpeg, deno, ...) ikut di job itu, sehingga ikut mati
+    otomatis kalau aplikasi keluar dengan cara apa pun (termasuk crash / dimatikan paksa).
+    """
+    global _job_handle
+    if not IS_WINDOWS or _job_handle is not None:
+        return _job_handle is not None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class IoCounters(ctypes.Structure):
+            _fields_ = [(n, ctypes.c_ulonglong) for n in (
+                "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+                "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+        class BasicLimit(ctypes.Structure):
+            _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                        ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                        ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                        ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                        ("SchedulingClass", wintypes.DWORD)]
+
+        class ExtendedLimit(ctypes.Structure):
+            _fields_ = [("BasicLimitInformation", BasicLimit), ("IoInfo", IoCounters),
+                        ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                        ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+
+        job = kernel32.CreateJobObjectW(None, None)
+        if not job:
+            raise OSError(ctypes.get_last_error(), "CreateJobObjectW")
+        info = ExtendedLimit()
+        # KILL_ON_JOB_CLOSE | BREAKAWAY_OK (supaya Notepad untuk membuka log bisa keluar dari job)
+        info.BasicLimitInformation.LimitFlags = 0x2000 | 0x0800
+        if not kernel32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):
+            raise OSError(ctypes.get_last_error(), "SetInformationJobObject")
+        if not kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess()):
+            raise OSError(ctypes.get_last_error(), "AssignProcessToJobObject")
+        _job_handle = job  # sengaja tidak pernah ditutup; ditutup OS saat proses keluar
+        log.info("Job object aktif: anak proses ikut mati saat aplikasi keluar")
+        return True
+    except (OSError, AttributeError):
+        log.exception("Gagal mengaktifkan job object (lanjut tanpa)")
+        return False
+
+
+def open_detached(cmd: list) -> None:
+    """Jalankan program UI (Explorer/Notepad/open) yang boleh tetap hidup setelah app ditutup."""
+    flags = 0
+    if IS_WINDOWS:
+        flags = subprocess.CREATE_BREAKAWAY_FROM_JOB if _job_handle is not None else 0
+    subprocess.Popen([str(c) for c in cmd], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, creationflags=flags, close_fds=True)
 
 
 def ytdlp_cmd(*args: str) -> list[str]:

@@ -26,6 +26,20 @@ Tambahkan `--debug` (`python -m app.main --debug`) untuk membuka DevTools.
 (`%LOCALAPPDATA%\YTClipper\bin` di Windows) supaya tombol **Update yt-dlp** bisa menimpa file.
 Log ada di `%LOCALAPPDATA%\YTClipper\logs\yt-clipper.log`.
 
+## Data aplikasi
+
+Semua ada di `%LOCALAPPDATA%\YTClipper` (macOS: `~/Library/Application Support/YTClipper`):
+
+| Isi | Lokasi |
+|---|---|
+| Log (rotasi 2 MB × 4) | `logs\yt-clipper.log` — menu **Bantuan → Buka log** |
+| Pengaturan | `settings.json` (folder output, mode potong, format audio) |
+| Cache unduhan | `cache\<video_id>\` — hapus lewat tombol **Cache: …** di footer atau menu Bantuan |
+| Binary yang dipakai | `bin\` (disalin dari `bin\` project / bundle saat pertama jalan) |
+
+Semua proses eksternal (yt-dlp, ffmpeg, deno) dihentikan saat jendela ditutup. Di Windows
+aplikasi juga memakai Job Object, jadi proses anak ikut mati walau aplikasi crash/dimatikan paksa.
+
 ## Test
 
 ```bat

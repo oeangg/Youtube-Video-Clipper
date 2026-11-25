@@ -484,3 +484,51 @@ kbd {
 .cut-results-list .r-name { overflow-wrap: anywhere; }
 .cut-results-list .r-msg { display: block; color: #ffb4b7; font-size: 11.5px; }
 .cut-results-list .r-size { color: var(--muted); font-family: var(--mono); font-size: 11px; white-space: nowrap; }
+
+/* ---------- Menu bantuan ---------- */
+.btn-ghost { background: transparent; border-color: transparent; color: var(--muted); }
+.btn-ghost:hover:not(:disabled) { background: #222734; color: var(--text); }
+.menu { position: relative; }
+.menu-list {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 50;
+  min-width: 250px; padding: 6px;
+  background: #1f2430; border: 1px solid #2f3545; border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0,0,0,.5);
+}
+.menu-list[hidden] { display: none; }
+.menu-list button {
+  display: flex; justify-content: space-between; gap: 12px; width: 100%;
+  padding: 8px 10px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.menu-list button:hover:not(:disabled), .menu-list button:focus-visible { background: #2a3040; outline: none; }
+.menu-list button:disabled { opacity: .45; cursor: not-allowed; }
+.menu-meta { color: var(--muted); font-size: 12px; font-family: var(--mono); }
+.menu-sep { height: 1px; background: #2f3545; margin: 5px 4px; }
+
+/* ---------- Modal ---------- */
+body.modal-open { overflow: hidden; }
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 90;
+  display: grid; place-items: center;
+  background: rgba(5, 7, 10, .65);
+}
+.modal-backdrop[hidden] { display: none; }
+.modal {
+  width: min(520px, calc(100vw - 40px)); max-height: calc(100vh - 60px); overflow: auto;
+  background: var(--card); border: 1px solid #2f3545; border-radius: 12px;
+  padding: 18px 20px; box-shadow: 0 20px 50px rgba(0,0,0,.55);
+}
+.modal h3 { margin: 0 0 12px; font-size: 16px; }
+.modal-body { font-size: 13.5px; line-height: 1.55; }
+.modal-body p { margin: 0 0 10px; }
+.modal-body .muted { font-size: 12.5px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.btn-danger-solid { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn-danger-solid:hover:not(:disabled) { background: #f0595e; }
+
+.about-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.about-table th { text-align: left; color: var(--muted); font-weight: 500; padding: 5px 12px 5px 0; white-space: nowrap; vertical-align: top; }
+.about-table td { font-family: var(--mono); padding: 5px 0; overflow-wrap: anywhere; }
+.about-table tr + tr th, .about-table tr + tr td { border-top: 1px solid var(--card-border); }
+.about-table td.missing { color: var(--danger); }
