@@ -23,6 +23,12 @@
       </div>
     </header>
 
+    <div class="banner banner-error hidden" id="bin-banner" role="alert">
+      <span class="banner-icon">!</span>
+      <span class="banner-text" id="bin-banner-text"></span>
+      <button class="btn btn-sm" id="btn-recheck">Periksa lagi</button>
+    </div>
+
     <main class="layout">
       <!-- Kolom kiri: info video + player + timeline -->
       <section class="col-main">
@@ -112,6 +118,17 @@
         </div>
       </aside>
     </main>
+
+    <footer class="statusbar">
+      <div class="bin-list" id="bin-list">
+        <span class="bin" data-name="yt-dlp"><span class="dot"></span>yt-dlp <b class="ver">…</b></span>
+        <span class="bin" data-name="ffmpeg"><span class="dot"></span>ffmpeg <b class="ver">…</b></span>
+        <span class="bin" data-name="ffprobe"><span class="dot"></span>ffprobe <b class="ver">…</b></span>
+        <span class="bin" data-name="deno"><span class="dot"></span>deno <b class="ver">…</b></span>
+      </div>
+      <span class="footer-msg" id="footer-msg"></span>
+      <button class="btn btn-sm" id="btn-update-ytdlp" disabled>Update yt-dlp</button>
+    </footer>
   </div>
 
   <script src="app.js"></script>

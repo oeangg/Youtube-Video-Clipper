@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 from pathlib import Path
 
@@ -11,23 +12,22 @@ if __package__ in (None, ""):
 
 import webview  # noqa: E402
 
+from app import __version__, paths  # noqa: E402
 from app.api import Api  # noqa: E402
+from app.logs import setup_logging  # noqa: E402
 
 APP_TITLE = "YT Clipper"
-
-
-def base_dir() -> Path:
-    """Root project saat development, atau folder bundle saat dibuild PyInstaller."""
-    if getattr(sys, "frozen", False):
-        return Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
-    return Path(__file__).resolve().parent.parent
+log = logging.getLogger(__name__)
 
 
 def ui_index() -> Path:
-    return base_dir() / "ui" / "index.html"
+    return paths.resource_dir() / "ui" / "index.html"
 
 
 def main() -> None:
+    log_path = setup_logging()
+    log.info("YT Clipper %s mulai (log: %s)", __version__, log_path)
+
     index = ui_index()
     if not index.exists():
         raise SystemExit(f"UI tidak ditemukan: {index}")
