@@ -1,0 +1,24 @@
+{
+ "id": "AbCdEfGhIjK",
+ "title": "Video Lama 720p",
+ "channel": "Channel Contoh",
+ "uploader": "Channel Contoh",
+ "duration": 3725,
+ "webpage_url": "https://www.youtube.com/watch?v=AbCdEfGhIjK",
+ "live_status": "not_live",
+ "thumbnails": [
+  {"url": "https://i.ytimg.com/vi/AbCdEfGhIjK/default.jpg", "preference": -10, "width": 120},
+  {"url": "https://i.ytimg.com/vi/AbCdEfGhIjK/hqdefault.jpg", "preference": -1, "width": 480}
+ ],
+ "formats": [
+  {"format_id": "sb0", "ext": "mhtml", "vcodec": "none", "acodec": "none", "width": 160, "height": 90, "format_note": "storyboard"},
+  {"format_id": "139", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.5", "abr": 48, "filesize": 2200000},
+  {"format_id": "140", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 129, "filesize": 60000000},
+  {"format_id": "251", "ext": "webm", "vcodec": "none", "acodec": "opus", "abr": 140, "filesize": 64000000},
+  {"format_id": "134", "ext": "mp4", "vcodec": "avc1.4d401e", "acodec": "none", "width": 640, "height": 360, "fps": 30, "tbr": 300, "filesize": 90000000},
+  {"format_id": "135", "ext": "mp4", "vcodec": "avc1.4d401f", "acodec": "none", "width": 854, "height": 480, "fps": 30, "tbr": 600, "filesize": 180000000},
+  {"format_id": "136", "ext": "mp4", "vcodec": "avc1.4d401f", "acodec": "none", "width": 1280, "height": 720, "fps": 30, "tbr": 1100, "filesize": 400000000},
+  {"format_id": "247", "ext": "webm", "vcodec": "vp9", "acodec": "none", "width": 1280, "height": 720, "fps": 30, "tbr": 800, "filesize": 300000000},
+  {"format_id": "18", "ext": "mp4", "vcodec": "avc1.42001E", "acodec": "mp4a.40.2", "width": 640, "height": 360, "fps": 30, "tbr": 500}
+ ]
+}

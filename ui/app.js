@@ -131,15 +131,160 @@ function onBridgeReady() {
   refreshBinaries();
 }
 
-// Belum ada logika — placeholder untuk step berikutnya.
+// ---------- Event dari Python (window.evaluate_js) ----------
+
+const eventHandlers = {};
+window.__onPyEvent = (event) => {
+  const handler = eventHandlers[event?.type];
+  if (handler) {
+    try { handler(event); } catch (err) { console.error(err); }
+  } else {
+    console.warn("Event tanpa handler:", event);
+  }
+};
+
+// ---------- Ambil info video ----------
+
+const state = {
+  infoRequestId: null,
+  info: null,
+  quality: null,
+};
+
+function formatBytes(n) {
+  if (!n) return "";
+  const units = ["B", "KB", "MB", "GB"];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return `~${n >= 100 || i === 0 ? Math.round(n) : n.toFixed(1)} ${units[i]}`;
+}
+
+function setInfoState(s) {
+  $("#video-info").dataset.state = s;
+}
+
+function setFetchBusy(busy) {
+  const btn = $("#btn-fetch");
+  btn.disabled = busy;
+  btn.innerHTML = busy ? '<span class="spinner"></span>Mengambil…' : "Ambil Info";
+}
+
+function showInfoError(message) {
+  state.info = null;
+  setInfoState("error");
+  $("#info-title").textContent = "Gagal mengambil info";
+  $("#info-error").textContent = message;
+  $("#info-duration").textContent = "";
+  $("#quality-section").hidden = true;
+  $("#btn-download").disabled = true;
+  log(message, "err");
+}
+
+function renderInfo(info) {
+  state.info = info;
+  setInfoState("loaded");
+  $("#info-title").textContent = info.title;
+  $("#info-title").title = info.title;
+  $("#info-channel").textContent = info.channel || "";
+  $("#info-duration").textContent = info.durationText || "";
+  const img = $("#info-thumb-img");
+  img.onerror = () => { img.style.display = "none"; };
+  img.style.display = "";
+  img.src = info.thumbnail || "";
+  renderQualities(info.qualities, info.defaultQuality);
+  log(`Info: ${info.title} (${info.durationText}, maks ${info.maxHeight ?? "-"}p)`, "ok");
+}
+
+function renderQualities(qualities, defaultId) {
+  const box = $("#quality-options");
+  box.replaceChildren();
+  for (const q of qualities) {
+    const label = document.createElement("label");
+    label.className = "q-option" + (q.enabled ? "" : " disabled");
+
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = "quality";
+    input.value = q.id;
+    input.disabled = !q.enabled;
+    input.checked = q.id === defaultId;
+    input.addEventListener("change", () => { state.quality = q.id; });
+
+    const card = document.createElement("span");
+    card.className = "q-card";
+
+    const title = document.createElement("span");
+    title.className = "q-title";
+    const radio = document.createElement("span");
+    radio.className = "q-radio";
+    title.append(radio, document.createTextNode(q.label));
+
+    const meta = document.createElement("span");
+    meta.className = "q-meta";
+    const parts = [];
+    if (q.kind === "video" && q.height) parts.push(q.height === Number(q.id) ? "MP4" : `MP4 · ${q.height}p`);
+    if (q.kind === "audio") parts.push(q.id === "mp3" ? "192 kbps" : "AAC");
+    const size = formatBytes(q.sizeBytes);
+    if (size) parts.push(size);
+    meta.textContent = parts.join(" · ") || " ";
+
+    card.append(title, meta);
+    if (q.note) {
+      const note = document.createElement("span");
+      note.className = "q-note";
+      note.textContent = q.note;
+      card.append(note);
+    }
+    label.append(input, card);
+    box.append(label);
+  }
+  state.quality = defaultId;
+  $("#quality-section").hidden = false;
+  // Tombol Download diaktifkan di step berikutnya.
+  $("#btn-download").disabled = true;
+}
+
+eventHandlers.info = (ev) => {
+  if (ev.requestId !== state.infoRequestId) return; // hasil request lama
+  state.infoRequestId = null;
+  setFetchBusy(false);
+  if (ev.ok) renderInfo(ev.data);
+  else showInfoError(ev.message);
+};
+
+async function fetchInfo() {
+  const url = $("#url-input").value.trim();
+  setFetchBusy(true);
+  try {
+    const res = await window.pywebview.api.get_info(url);
+    if (!res.ok) {
+      setFetchBusy(false);
+      showInfoError(res.message);
+      return;
+    }
+    state.infoRequestId = res.requestId;
+    setInfoState("loading");
+    $("#quality-section").hidden = true;
+    $("#info-duration").textContent = "";
+    log(`Mengambil info: ${res.url}`);
+  } catch (err) {
+    setFetchBusy(false);
+    showInfoError(`Gagal menghubungi backend: ${err}`);
+  }
+}
+
 $("#url-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  const url = $("#url-input").value.trim();
-  if (!url) {
-    log("Link masih kosong.", "err");
-    return;
-  }
-  log(`(belum diimplementasi) Ambil info: ${url}`);
+  if (!window.pywebview?.api) return;
+  fetchInfo();
+});
+
+// Tempel link langsung ambil info (kalau input sebelumnya kosong).
+$("#url-input").addEventListener("paste", (e) => {
+  const before = e.target.value.trim();
+  setTimeout(() => {
+    if (!before && e.target.value.trim() && !state.infoRequestId) fetchInfo();
+  }, 0);
 });
 
 // pywebview menyuntikkan window.pywebview.api secara async.

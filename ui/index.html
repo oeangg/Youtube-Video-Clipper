@@ -34,21 +34,25 @@
       <section class="col-main">
         <div class="card" id="card-info">
           <div class="card-header"><h2>Info Video</h2></div>
-          <div class="video-info empty" id="video-info">
-            <div class="thumb placeholder"></div>
-            <div class="meta">
-              <div class="title">Belum ada video</div>
-              <div class="sub">Tempel link lalu klik <b>Ambil Info</b>.</div>
+          <!-- state: empty | loading | error | loaded -->
+          <div class="video-info" id="video-info" data-state="empty">
+            <div class="thumb" id="info-thumb">
+              <img id="info-thumb-img" alt="" referrerpolicy="no-referrer" />
+              <span class="duration-badge" id="info-duration"></span>
             </div>
-            <div class="quality">
-              <label for="quality-select">Kualitas</label>
-              <select id="quality-select" class="input" disabled>
-                <option value="720">720p</option>
-                <option value="1080">1080p</option>
-                <option value="m4a">Audio saja (m4a)</option>
-                <option value="mp3">Audio saja (mp3)</option>
-              </select>
-              <button class="btn" id="btn-download" disabled>Download</button>
+            <div class="meta">
+              <div class="title" id="info-title">Belum ada video</div>
+              <div class="sub" id="info-channel">Tempel link lalu klik <b>Ambil Info</b>.</div>
+              <div class="sub error-text" id="info-error"></div>
+              <div class="loading-row"><span class="spinner"></span> Mengambil info video…</div>
+            </div>
+          </div>
+
+          <div class="quality-section" id="quality-section" hidden>
+            <div class="quality-label">Pilih kualitas</div>
+            <div class="quality-options" id="quality-options" role="radiogroup"></div>
+            <div class="quality-actions">
+              <button class="btn btn-primary" id="btn-download" disabled title="Tersedia di step berikutnya">Download</button>
             </div>
           </div>
         </div>

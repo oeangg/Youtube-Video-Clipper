@@ -1,0 +1,13 @@
+{
+ "id": "ShOrT_12345",
+ "title": "Shorts vertikal #shorts",
+ "uploader": "Kreator Shorts",
+ "duration": 42,
+ "thumbnail": "https://i.ytimg.com/vi/ShOrT_12345/oar2.jpg",
+ "live_status": "not_live",
+ "formats": [
+  {"format_id": "140", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 129, "filesize": 680000},
+  {"format_id": "136", "ext": "mp4", "vcodec": "avc1.4d401f", "acodec": "none", "width": 720, "height": 1280, "fps": 30, "tbr": 1500},
+  {"format_id": "137", "ext": "mp4", "vcodec": "avc1.640028", "acodec": "none", "width": 1080, "height": 1920, "fps": 30, "tbr": 3000}
+ ]
+}
