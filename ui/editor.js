@@ -473,6 +473,7 @@
     $("#segments-summary").textContent = segs.length
       ? `${segs.length} segmen · total ${formatTime(total)}`
       : "";
+    document.dispatchEvent(new CustomEvent("segmentschange", { detail: { count: segs.length } }));
     const warn = $("#segment-warning");
     if (overlaps.size) {
       warn.textContent = `⚠ Ada ${overlaps.size} segmen yang tumpang tindih. Boleh saja, tapi bagian yang sama akan muncul di lebih dari satu klip.`;

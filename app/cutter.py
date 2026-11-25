@@ -1,0 +1,323 @@
+"""Potong file cache jadi beberapa klip dengan ffmpeg.
+
+Mode:
+- "fast"     : stream copy (-c copy). Cepat, tapi awal klip mundur ke keyframe terdekat.
+- "accurate" : re-encode libx264 CRF 18 preset veryfast + AAC 192k. Frame-accurate.
+Audio saja: m4a (copy / AAC) atau mp3 (selalu encode libmp3lame 192k).
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import re
+import subprocess
+import threading
+import time
+import unicodedata
+import uuid
+from collections import deque
+from pathlib import Path
+from typing import Callable
+
+from app import binaries
+from app.errors import friendly_ffmpeg_error
+
+log = logging.getLogger(__name__)
+
+MAX_TITLE = 80
+MAX_SEGMENT_NAME = 60
+_INVALID_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
+_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+_PROGRESS_LINE = re.compile(r"^[a-z0-9_]+=\S*$")
+
+KIND_BY_SUFFIX = {".mp4": "video", ".m4a": "audio"}
+
+
+class CutError(RuntimeError):
+    """Pesan sudah siap ditampilkan ke user."""
+
+
+# ---------------------------------------------------------------- nama file
+
+def sanitize_filename(name: str, max_len: int = 120, fallback: str = "klip") -> str:
+    s = unicodedata.normalize("NFC", name or "")
+    s = _INVALID_CHARS.sub(" ", s)
+    s = re.sub(r"\s+", " ", s).strip().strip(".").strip()
+    if len(s) > max_len:
+        s = s[:max_len].rstrip(" .")
+    if not s:
+        s = fallback
+    if s.split(".")[0].strip().upper() in _RESERVED:
+        s = f"_{s}"
+    return s
+
+
+def output_stem(title: str, segment_name: str) -> str:
+    seg = sanitize_filename(segment_name, MAX_SEGMENT_NAME)
+    t = sanitize_filename(title or "", MAX_TITLE, fallback="")
+    return f"{t} - {seg}" if t else seg
+
+
+def unique_path(directory: Path, stem: str, ext: str, taken: set[str] | None = None) -> Path:
+    """'<stem>.<ext>', lalu '<stem> (1).<ext>', '<stem> (2).<ext>', ... yang belum ada."""
+    taken = taken if taken is not None else set()
+    n = 0
+    while True:
+        name = f"{stem}.{ext}" if n == 0 else f"{stem} ({n}).{ext}"
+        candidate = directory / name
+        if name.lower() not in taken and not candidate.exists():
+            taken.add(name.lower())
+            return candidate
+        n += 1
+
+
+def output_ext(kind: str, audio_format: str) -> str:
+    return "mp4" if kind == "video" else audio_format
+
+
+# ---------------------------------------------------------------- ffmpeg
+
+def build_command(ffmpeg: Path | str, src: Path, out: Path, start: float, end: float,
+                  kind: str, mode: str, audio_format: str = "m4a") -> list[str]:
+    cmd = [str(ffmpeg), "-hide_banner", "-nostdin", "-n", "-loglevel", "error",
+           "-nostats", "-progress", "pipe:1",
+           "-ss", f"{start:.3f}", "-i", str(src), "-t", f"{end - start:.3f}"]
+    if kind == "video":
+        cmd += ["-map", "0:v:0?", "-map", "0:a:0?"]
+        if mode == "fast":
+            cmd += ["-c", "copy", "-avoid_negative_ts", "make_zero"]
+        else:
+            cmd += ["-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "192k"]
+        cmd += ["-movflags", "+faststart"]
+    else:
+        cmd += ["-map", "0:a:0", "-vn"]
+        if audio_format == "mp3":
+            cmd += ["-c:a", "libmp3lame", "-b:a", "192k", "-id3v2_version", "3"]
+        elif mode == "fast":
+            cmd += ["-c:a", "copy", "-movflags", "+faststart"]
+        else:
+            cmd += ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]
+    cmd.append(str(out))
+    return cmd
+
+
+def _parse_clock(v: str) -> float | None:
+    m = re.match(r"^(\d+):(\d+):(\d+(?:\.\d+)?)$", v)
+    if not m:
+        return None
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+
+
+class ProgressParser:
+    """Parser output `-progress pipe:1` ffmpeg (blok key=value yang diakhiri `progress=`)."""
+
+    def __init__(self) -> None:
+        self._cur: dict[str, str] = {}
+
+    @staticmethod
+    def is_progress_line(line: str) -> bool:
+        return bool(_PROGRESS_LINE.match(line))
+
+    def feed(self, line: str) -> dict | None:
+        if not self.is_progress_line(line):
+            return None
+        key, value = line.split("=", 1)
+        self._cur[key] = value
+        if key != "progress":
+            return None
+        block, self._cur = self._cur, {}
+        t = None
+        us = block.get("out_time_us")
+        if us and us.lstrip("-").isdigit():
+            t = max(0.0, int(us) / 1_000_000)
+        elif block.get("out_time"):
+            t = _parse_clock(block["out_time"])
+        speed = None
+        sp = block.get("speed", "").rstrip("x")
+        try:
+            speed = float(sp)
+        except ValueError:
+            pass
+        return {"time": t, "speed": speed, "end": value == "end"}
+
+
+# ---------------------------------------------------------------- job
+
+EmitFn = Callable[..., None]
+
+
+def _unlink_retry(p: Path, attempts: int = 15) -> None:
+    for _ in range(attempts):
+        try:
+            p.unlink(missing_ok=True)
+            return
+        except OSError:
+            time.sleep(0.2)
+    log.warning("Gagal menghapus file parsial: %s", p)
+
+
+def ensure_writable_dir(directory: Path) -> None:
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        probe = directory / f".ytclipper-{uuid.uuid4().hex[:6]}.tmp"
+        probe.write_bytes(b"")
+        probe.unlink()
+    except OSError as e:
+        log.error("Folder output tidak bisa ditulis: %s (%s)", directory, e)
+        raise CutError(f"Folder output tidak bisa ditulis: {directory}. Pilih folder lain.") from e
+
+
+class CutJob:
+    EMIT_INTERVAL = 0.15
+
+    def __init__(self, source: Path, title: str, segments: list[dict], output_dir: Path,
+                 mode: str, audio_format: str, emit: EmitFn):
+        self.id = uuid.uuid4().hex[:10]
+        self.source = source
+        self.kind = KIND_BY_SUFFIX.get(source.suffix.lower(), "video")
+        self.title = title
+        self.segments = segments
+        self.output_dir = output_dir
+        self.mode = mode
+        self.audio_format = audio_format
+        self._emit_raw = emit
+        self._lock = threading.Lock()
+        self._proc: subprocess.Popen | None = None
+        self._cancelled = threading.Event()
+        self._done = threading.Event()
+
+    @property
+    def running(self) -> bool:
+        return not self._done.is_set()
+
+    def cancel(self) -> None:
+        self._cancelled.set()
+        with self._lock:
+            proc = self._proc
+        if proc is not None:
+            binaries.kill_tree(proc)
+
+    def wait(self, timeout: float | None = None) -> bool:
+        return self._done.wait(timeout)
+
+    def _emit(self, **data) -> None:
+        self._emit_raw(jobId=self.id, count=len(self.segments), **data)
+
+    def run(self) -> None:
+        results: list[dict] = []
+        final: dict
+        try:
+            ffmpeg = binaries.ffmpeg_path()
+            ensure_writable_dir(self.output_dir)
+            durations = [s["end"] - s["start"] for s in self.segments]
+            total = sum(durations) or 1.0
+            done_dur = 0.0
+            taken: set[str] = set()
+            ext = output_ext(self.kind, self.audio_format)
+            log.info("Potong mulai [%s] %d segmen, mode=%s, kind=%s, ext=%s -> %s",
+                     self.id, len(self.segments), self.mode, self.kind, ext, self.output_dir)
+
+            for i, seg in enumerate(self.segments):
+                if self._cancelled.is_set():
+                    break
+                out = unique_path(self.output_dir, output_stem(self.title, seg["name"]), ext, taken)
+                self._emit(status="progress", index=i, segmentName=seg["name"], segmentPercent=0,
+                           overall=round(done_dur / total * 100, 1), speed=None)
+                res = self._cut_one(ffmpeg, i, seg, out, done_dur, total)
+                if res.get("cancelled"):
+                    break
+                results.append(res)
+                self._emit(status="segment_done", index=i, result=res,
+                           overall=round((done_dur + durations[i]) / total * 100, 1))
+                done_dur += durations[i]
+
+            if self._cancelled.is_set():
+                final = {"status": "cancelled", "results": results}
+            else:
+                final = {"status": "done", "results": results, "overall": 100}
+        except (CutError, binaries.BinaryMissingError) as e:
+            final = {"status": "error", "message": str(e), "results": results}
+        except Exception:  # noqa: BLE001
+            log.exception("Potong gagal [%s]", self.id)
+            final = {"status": "error", "results": results,
+                     "message": "Terjadi kesalahan tak terduga saat memotong. Detail ada di file log."}
+        self._done.set()
+        log.info("Potong selesai [%s]: %s, %d hasil", self.id, final["status"], len(results))
+        self._emit(outputDir=str(self.output_dir), **final)
+
+    def _cut_one(self, ffmpeg: Path, index: int, seg: dict, out: Path,
+                 done_before: float, total: float) -> dict:
+        dur = seg["end"] - seg["start"]
+        cmd = build_command(ffmpeg, self.source, out, seg["start"], seg["end"],
+                            self.kind, self.mode, self.audio_format)
+        log.info("[%s] segmen %d '%s' %.3f-%.3f -> %s", self.id, index + 1, seg["name"],
+                 seg["start"], seg["end"], out.name)
+        log.debug("cmd: %s", cmd)
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, **binaries.popen_kwargs())
+        with self._lock:
+            self._proc = proc
+        if self._cancelled.is_set():
+            binaries.kill_tree(proc)
+
+        parser = ProgressParser()
+        tail: deque[str] = deque(maxlen=200)
+        last_emit = 0.0
+        assert proc.stdout is not None
+        for raw in proc.stdout:
+            line = raw.decode("utf-8", errors="replace").strip()
+            if not line:
+                continue
+            p = parser.feed(line)
+            if p is None:
+                if not ProgressParser.is_progress_line(line):
+                    tail.append(line)
+                continue
+            if p["time"] is None:
+                continue
+            t = min(p["time"], dur)
+            now = time.monotonic()
+            if now - last_emit >= self.EMIT_INTERVAL or p["end"]:
+                last_emit = now
+                self._emit(status="progress", index=index, segmentName=seg["name"],
+                           segmentPercent=round(t / dur * 100, 1) if dur else 100,
+                           overall=round((done_before + t) / total * 100, 1), speed=p["speed"])
+        rc = proc.wait()
+        with self._lock:
+            self._proc = None
+
+        if self._cancelled.is_set():
+            _unlink_retry(out)
+            return {"cancelled": True}
+        if rc != 0 or not out.is_file() or out.stat().st_size == 0:
+            output = "\n".join(tail)
+            log.error("[%s] ffmpeg gagal (rc=%s) untuk segmen '%s':\n%s", self.id, rc, seg["name"], output)
+            _unlink_retry(out)
+            return {"ok": False, "name": seg["name"], "message": friendly_ffmpeg_error(output)}
+        return {"ok": True, "name": seg["name"], "file": out.name, "path": str(out),
+                "sizeBytes": out.stat().st_size}
+
+
+# ---------------------------------------------------------------- validasi input dari UI
+
+MAX_SEGMENTS = 500
+
+
+def validate_segments(raw) -> list[dict]:
+    if not isinstance(raw, list) or not raw:
+        raise CutError("Belum ada segmen untuk dipotong.")
+    if len(raw) > MAX_SEGMENTS:
+        raise CutError(f"Terlalu banyak segmen (maksimal {MAX_SEGMENTS}).")
+    out = []
+    for i, s in enumerate(raw, 1):
+        try:
+            start, end = float(s["start"]), float(s["end"])
+            name = str(s.get("name") or f"Klip {i}")
+        except (KeyError, TypeError, ValueError):
+            raise CutError(f"Data segmen ke-{i} tidak valid.") from None
+        if not (math.isfinite(start) and math.isfinite(end)) or start < 0 or end <= start:
+            raise CutError(f"Segmen \"{name}\": start harus lebih kecil dari end.")
+        out.append({"name": name, "start": start, "end": end})
+    return out

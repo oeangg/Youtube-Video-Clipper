@@ -42,6 +42,28 @@ _YTDLP_RULES: list[tuple[tuple[str, ...], str]] = [
 ]
 
 
+_FFMPEG_RULES: list[tuple[tuple[str, ...], str]] = [
+    (("no space left", "errno 28", "disk full", "not enough space"),
+     "Ruang disk penuh. Kosongkan sebagian ruang lalu coba lagi."),
+    (("permission denied", "access is denied", "operation not permitted"),
+     "Tidak bisa menulis ke folder output (akses ditolak). Pilih folder lain."),
+    (("no such file or directory",),
+     "File sumber atau folder output tidak ditemukan. Coba download ulang atau pilih folder lain."),
+    (("unknown encoder", "encoder not found"),
+     "Encoder yang dibutuhkan tidak ada di ffmpeg ini. Coba mode \"Cepat\" atau ganti ffmpeg."),
+    (("invalid data found", "moov atom not found"),
+     "File sumber rusak. Hapus cache video ini lalu download ulang."),
+]
+
+
+def friendly_ffmpeg_error(output: str) -> str:
+    low = (output or "").lower()
+    for keys, message in _FFMPEG_RULES:
+        if any(k in low for k in keys):
+            return message
+    return f"Gagal memotong segmen ini. Detail lengkap ada di file log: {logs.log_file()}"
+
+
 def friendly_ytdlp_error(output: str, action: str = "mengambil info video") -> str:
     low = (output or "").lower()
     for keys, message in _YTDLP_RULES:

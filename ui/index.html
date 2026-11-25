@@ -131,19 +131,27 @@
           <div class="field">
             <label>Folder output</label>
             <div class="row">
-              <input type="text" class="input" id="output-dir" placeholder="Belum dipilih" readonly />
+              <input type="text" class="input" id="output-dir" placeholder="Memuat…" readonly />
               <button class="btn" id="btn-choose-dir" disabled>Pilih…</button>
             </div>
           </div>
-          <div class="field">
+          <div class="field" id="audio-format-field" hidden>
+            <label>Format audio</label>
+            <div class="segmented" role="radiogroup">
+              <label><input type="radio" name="audio-format" value="m4a" checked /><span>M4A</span></label>
+              <label><input type="radio" name="audio-format" value="mp3" /><span>MP3</span></label>
+            </div>
+          </div>
+          <div class="field" id="cut-mode-field">
             <label>Mode potong</label>
             <div class="segmented" role="radiogroup">
               <label><input type="radio" name="cut-mode" value="fast" checked /><span>Cepat</span></label>
               <label><input type="radio" name="cut-mode" value="accurate" /><span>Akurat</span></label>
             </div>
-            <div class="hint">Cepat: tanpa re-encode, potongan bisa meleset sedikit. Akurat: re-encode H.264/AAC.</div>
+            <div class="hint" id="cut-mode-hint"></div>
           </div>
           <button class="btn btn-primary btn-block" id="btn-cut" disabled>Potong Semua Segmen</button>
+          <div class="hint center" id="cut-hint">Download video dan buat segmen dulu.</div>
         </div>
 
         <div class="card" id="card-progress">
@@ -159,6 +167,13 @@
           <div class="file-ready" id="file-ready" hidden>
             <div class="file-ready-title">✓ File siap</div>
             <div class="file-ready-path" id="file-ready-path"></div>
+          </div>
+          <div class="cut-results" id="cut-results" hidden>
+            <div class="cut-results-head">
+              <span id="cut-results-title">Hasil</span>
+              <button class="btn btn-sm" id="btn-open-folder">Buka folder</button>
+            </div>
+            <ul class="cut-results-list" id="cut-results-list"></ul>
           </div>
           <button class="btn btn-danger btn-block" id="btn-cancel" disabled>Batal</button>
           <div class="log" id="log"></div>

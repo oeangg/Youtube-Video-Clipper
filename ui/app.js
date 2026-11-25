@@ -137,6 +137,7 @@ $("#btn-recheck").addEventListener("click", refreshBinaries);
 
 function onBridgeReady() {
   testBridge();
+  loadSettings();
   refreshBinaries();
 }
 
@@ -249,7 +250,7 @@ function renderQualities(qualities, defaultId) {
   }
   state.quality = defaultId;
   $("#quality-section").hidden = false;
-  updateDownloadButton();
+  updateBusyUI();
 }
 
 eventHandlers.info = (ev) => {
@@ -305,12 +306,35 @@ function formatEta(sec) {
   return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
-function updateDownloadButton() {
-  const busy = !!state.dlJobId;
-  const btn = $("#btn-download");
-  btn.disabled = busy || !state.info;
-  btn.innerHTML = busy ? '<span class="spinner"></span>Mengunduh…' : "Download";
-  $("#btn-cancel").disabled = !busy;
+/** Satu tempat untuk status tombol yang bergantung pada download/potong yang sedang jalan. */
+function updateBusyUI() {
+  const downloading = !!state.dlJobId;
+  const cutting = !!state.cutJobId;
+  const busy = downloading || cutting;
+
+  const dl = $("#btn-download");
+  dl.disabled = busy || !state.info;
+  dl.innerHTML = downloading ? '<span class="spinner"></span>Mengunduh…' : "Download";
+
+  const cancel = $("#btn-cancel");
+  cancel.disabled = !busy || state.cancelling;
+  cancel.textContent = state.cancelling ? "Membatalkan…" : "Batal";
+
+  const count = window.Editor ? window.Editor.segments().length : 0;
+  const cut = $("#btn-cut");
+  cut.disabled = busy || !state.media || count === 0 || !state.settings;
+  cut.innerHTML = cutting
+    ? '<span class="spinner"></span>Memotong…'
+    : count > 1 ? `Potong ${count} Segmen` : "Potong Segmen";
+  $("#cut-hint").textContent = !state.media
+    ? "Download video dulu."
+    : count === 0 ? "Buat minimal satu segmen di timeline." : "";
+  $("#cut-hint").hidden = !$("#cut-hint").textContent;
+
+  $("#btn-choose-dir").disabled = cutting || !state.settings;
+  for (const el of document.querySelectorAll('input[name="cut-mode"], input[name="audio-format"]')) {
+    el.disabled = cutting;
+  }
 }
 
 function setProgress({ text, overall, sub = "", mode = "" }) {
@@ -327,13 +351,17 @@ function setProgress({ text, overall, sub = "", mode = "" }) {
 
 function onDownloadDone(path, sizeBytes, cached) {
   state.dlJobId = null;
+  const kind = ["m4a", "mp3"].includes(state.dlQuality) ? "audio" : "video";
   state.media = {
     path,
+    kind,
     quality: state.dlQuality,
     videoId: state.dlInfo?.id,
     title: state.dlInfo?.title,
   };
-  updateDownloadButton();
+  if (kind === "audio") setRadio("audio-format", state.dlQuality);
+  updateOutputOptions();
+  updateBusyUI();
   setProgress({
     text: cached ? "Sudah ada di cache" : "Download selesai",
     overall: 100,
@@ -349,7 +377,7 @@ function onDownloadDone(path, sizeBytes, cached) {
     videoId: state.dlInfo?.id,
     title: state.dlInfo?.title,
     quality: state.dlQuality,
-    kind: ["m4a", "mp3"].includes(state.dlQuality) ? "audio" : "video",
+    kind,
     thumbnail: state.dlInfo?.thumbnail,
   });
 }
@@ -377,15 +405,15 @@ eventHandlers.download = (ev) => {
       break;
     case "cancelled":
       state.dlJobId = null;
-      updateDownloadButton();
-      $("#btn-cancel").textContent = "Batal";
+      state.cancelling = false;
+      updateBusyUI();
       setProgress({ text: "Download dibatalkan", overall: 0, sub: "" });
       log("Download dibatalkan, file sementara dihapus.");
       break;
     case "error":
       state.dlJobId = null;
-      updateDownloadButton();
-      $("#btn-cancel").textContent = "Batal";
+      state.cancelling = false;
+      updateBusyUI();
       setProgress({ text: "Download gagal", sub: ev.message, mode: "error" });
       log(ev.message, "err");
       break;
@@ -410,7 +438,7 @@ async function startDownload() {
       return;
     }
     state.dlJobId = res.jobId;
-    updateDownloadButton();
+    updateBusyUI();
     setProgress({ text: "Menyiapkan…", overall: 0, mode: "indeterminate" });
     log(`Download dimulai (${quality}): ${state.info.title}`);
   } catch (err) {
@@ -418,20 +446,227 @@ async function startDownload() {
   }
 }
 
-async function cancelDownload() {
-  if (!state.dlJobId) return;
-  const btn = $("#btn-cancel");
-  btn.disabled = true;
-  btn.textContent = "Membatalkan…";
-  const res = await window.pywebview.api.cancel_download();
+/** Tombol Batal menghentikan proses yang sedang jalan (download atau potong). */
+async function cancelActive() {
+  const api = window.pywebview.api;
+  let call = null;
+  if (state.dlJobId) call = api.cancel_download;
+  else if (state.cutJobId) call = api.cancel_cut;
+  if (!call) return;
+  state.cancelling = true;
+  updateBusyUI();
+  const res = await call();
   if (!res.ok) {
-    btn.textContent = "Batal";
+    state.cancelling = false;
+    updateBusyUI();
     log(res.message, "err");
   }
 }
 
 $("#btn-download").addEventListener("click", startDownload);
-$("#btn-cancel").addEventListener("click", cancelDownload);
+$("#btn-cancel").addEventListener("click", cancelActive);
+
+// ---------- Output & potong ----------
+
+state.settings = null;
+state.cutJobId = null;
+state.cancelling = false;
+state.lastOutputDir = null;
+
+function setRadio(name, value) {
+  const el = document.querySelector(`input[name="${name}"][value="${value}"]`);
+  if (el) el.checked = true;
+}
+
+function getRadio(name) {
+  return document.querySelector(`input[name="${name}"]:checked`)?.value;
+}
+
+function applySettings(s) {
+  state.settings = s;
+  const dirInput = $("#output-dir");
+  dirInput.value = s.outputDir;
+  dirInput.title = s.outputDir;
+  requestAnimationFrame(() => { dirInput.scrollLeft = dirInput.scrollWidth; }); // tampilkan ujung path
+  setRadio("cut-mode", s.cutMode);
+  if (state.media?.kind !== "audio") setRadio("audio-format", s.audioFormat);
+  updateOutputOptions();
+  updateBusyUI();
+}
+
+async function loadSettings() {
+  try {
+    const res = await window.pywebview.api.get_settings();
+    if (res.ok) applySettings(res.settings);
+  } catch (err) {
+    log(`Gagal memuat pengaturan: ${err}`, "err");
+  }
+}
+
+/** Tampilkan opsi yang relevan: format audio hanya untuk sumber audio; MP3 selalu encode. */
+function updateOutputOptions() {
+  const isAudio = state.media?.kind === "audio";
+  const fmt = getRadio("audio-format");
+  const mode = getRadio("cut-mode");
+  $("#audio-format-field").hidden = !isAudio;
+  const modeBox = document.querySelector("#cut-mode-field .segmented");
+  modeBox.classList.toggle("disabled", isAudio && fmt === "mp3");
+  let hint;
+  if (isAudio && fmt === "mp3") {
+    hint = "MP3 selalu di-encode ulang (192 kbps), jadi potongannya akurat.";
+  } else if (isAudio) {
+    hint = mode === "fast"
+      ? "Cepat: audio disalin tanpa encode ulang (selisih maks. ±0,02 detik)."
+      : "Akurat: audio di-encode ulang ke AAC 192 kbps.";
+  } else {
+    hint = mode === "fast"
+      ? "Cepat: tanpa encode ulang. Awal klip bisa mundur ke keyframe terdekat (±beberapa detik)."
+      : "Akurat: encode ulang H.264 (CRF 18) + AAC. Pas di frame, tapi lebih lama.";
+  }
+  $("#cut-mode-hint").textContent = hint;
+}
+
+async function saveSetting(changes) {
+  const res = await window.pywebview.api.set_settings(changes);
+  if (!res.ok) showToast(res.message, "err");
+}
+
+for (const el of document.querySelectorAll('input[name="cut-mode"]')) {
+  el.addEventListener("change", () => { updateOutputOptions(); saveSetting({ cutMode: el.value }); });
+}
+for (const el of document.querySelectorAll('input[name="audio-format"]')) {
+  el.addEventListener("change", () => { updateOutputOptions(); saveSetting({ audioFormat: el.value }); });
+}
+
+$("#btn-choose-dir").addEventListener("click", async () => {
+  const res = await window.pywebview.api.choose_output_dir();
+  if (!res.ok) {
+    showToast(res.message, "err");
+    log(res.message, "err");
+  } else if (!res.cancelled) {
+    applySettings(res.settings);
+    log(`Folder output: ${res.settings.outputDir}`, "ok");
+  }
+});
+
+document.addEventListener("segmentschange", updateBusyUI);
+
+function renderCutResults(results, title) {
+  const list = $("#cut-results-list");
+  list.replaceChildren();
+  for (const r of results) {
+    const li = document.createElement("li");
+    li.className = r.ok ? "ok" : "fail";
+    const icon = document.createElement("span");
+    icon.className = "r-icon";
+    icon.textContent = r.ok ? "✓" : "✕";
+    const name = document.createElement("span");
+    name.className = "r-name";
+    name.textContent = r.ok ? r.file : r.name;
+    if (!r.ok) {
+      const msg = document.createElement("span");
+      msg.className = "r-msg";
+      msg.textContent = r.message;
+      name.append(msg);
+    }
+    const size = document.createElement("span");
+    size.className = "r-size";
+    size.textContent = r.ok ? formatBytes(r.sizeBytes).replace("~", "") : "";
+    li.append(icon, name, size);
+    if (r.ok) {
+      li.title = `${r.path}\nKlik untuk menampilkan di folder`;
+      li.addEventListener("click", () => window.pywebview.api.open_folder(r.path));
+    }
+    list.append(li);
+  }
+  $("#cut-results-title").textContent = title;
+  $("#cut-results").hidden = results.length === 0 && !state.lastOutputDir;
+}
+
+eventHandlers.cut = (ev) => {
+  if (ev.jobId !== state.cutJobId) return;
+  switch (ev.status) {
+    case "progress": {
+      const sub = [
+        ev.segmentPercent != null ? `segmen ${Math.floor(ev.segmentPercent)}%` : "",
+        ev.speed ? `${ev.speed.toFixed(1)}× realtime` : "",
+      ].filter(Boolean).join(" · ");
+      setProgress({ text: `Memotong ${ev.index + 1}/${ev.count}: ${ev.segmentName}`, overall: ev.overall, sub });
+      break;
+    }
+    case "segment_done": {
+      const r = ev.result;
+      log(r.ok ? `✓ ${r.file}` : `✕ ${r.name}: ${r.message}`, r.ok ? "ok" : "err");
+      state.cutResults.push(r);
+      renderCutResults(state.cutResults, `Hasil (${state.cutResults.length}/${ev.count})`);
+      break;
+    }
+    case "done":
+    case "cancelled":
+    case "error": {
+      state.cutJobId = null;
+      state.cancelling = false;
+      state.lastOutputDir = ev.outputDir;
+      const results = ev.results || [];
+      const okCount = results.filter((r) => r.ok).length;
+      const failCount = results.length - okCount;
+      let text, mode;
+      if (ev.status === "done") {
+        text = failCount ? `Selesai: ${okCount} berhasil, ${failCount} gagal` : `Selesai: ${okCount} klip tersimpan`;
+        mode = failCount ? "error" : "done";
+        showToast(text, failCount ? "err" : "ok");
+      } else if (ev.status === "cancelled") {
+        text = `Dibatalkan — ${okCount} klip sudah tersimpan`;
+        mode = "";
+      } else {
+        text = "Gagal memotong";
+        mode = "error";
+        showToast(ev.message, "err");
+        log(ev.message, "err");
+      }
+      setProgress({ text, overall: ev.status === "done" ? 100 : null, sub: ev.status === "error" ? ev.message : ev.outputDir, mode });
+      renderCutResults(results, `Hasil (${okCount}/${ev.count})`);
+      log(text, mode === "error" ? "err" : "ok");
+      updateBusyUI();
+      break;
+    }
+  }
+};
+
+async function startCut() {
+  if (!state.media || state.cutJobId || state.dlJobId) return;
+  const segments = window.Editor.segments().map(({ name, start, end }) => ({ name, start, end }));
+  if (!segments.length) return showToast("Belum ada segmen.", "err");
+  const params = {
+    source: state.media.path,
+    title: state.media.title,
+    segments,
+    mode: getRadio("cut-mode"),
+    audioFormat: state.media.kind === "audio" ? getRadio("audio-format") : "m4a",
+  };
+  try {
+    const res = await window.pywebview.api.start_cut(params);
+    if (!res.ok) {
+      showToast(res.message, "err");
+      log(res.message, "err");
+      return;
+    }
+    state.cutJobId = res.jobId;
+    state.cutResults = [];
+    state.lastOutputDir = res.outputDir;
+    $("#file-ready").hidden = true;
+    renderCutResults([], `Hasil (0/${res.count})`);
+    $("#cut-results").hidden = false;
+    setProgress({ text: `Memotong 1/${res.count}…`, overall: 0, sub: "" });
+    log(`Mulai memotong ${res.count} segmen (${params.mode === "fast" ? "Cepat" : "Akurat"}) ke ${res.outputDir}`);
+    updateBusyUI();
+  } catch (err) {
+    showToast(`Gagal memulai: ${err}`, "err");
+  }
+}
+
+$("#btn-cut").addEventListener("click", startCut);
+$("#btn-open-folder").addEventListener("click", () => window.pywebview.api.open_folder(state.lastOutputDir));
 
 // Tempel link langsung ambil info (kalau input sebelumnya kosong).
 $("#url-input").addEventListener("paste", (e) => {

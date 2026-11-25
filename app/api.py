@@ -8,13 +8,17 @@ berat (yt-dlp), method langsung return lalu hasilnya dikirim sebagai event lewat
 from __future__ import annotations
 
 import logging
+import os
 import platform
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
 
-from app import __version__, binaries, downloader, youtube
+import webview
+
+from app import __version__, binaries, cutter, downloader, settings, youtube
 from app.media_server import MediaServer
 from app.events import EventEmitter
 
@@ -39,6 +43,8 @@ class Api:
         self._dl_job: downloader.DownloadJob | None = None
         self._media: MediaServer | None = None
         self._media_lock = threading.Lock()
+        self._cut_lock = threading.Lock()
+        self._cut_job: cutter.CutJob | None = None
 
     def _attach_window(self, window) -> None:
         self._window = window
@@ -186,12 +192,8 @@ class Api:
 
     def get_media_url(self, path: str) -> dict:
         """URL http://127.0.0.1 untuk file di folder cache (dipakai <video>)."""
-        try:
-            p = Path(path).resolve()
-            root = downloader.cache_root().resolve()
-        except (OSError, TypeError, ValueError):
-            p, root = None, None
-        if p is None or not p.is_relative_to(root) or not p.is_file():
+        p = self._cache_file(path)
+        if p is None:
             return {"ok": False, "message": "File media tidak ditemukan di cache. Coba download ulang."}
         try:
             return {"ok": True, "url": self._media_server().register(p)}
@@ -199,13 +201,137 @@ class Api:
             log.exception("Media server gagal")
             return {"ok": False, "message": "Server preview lokal gagal dijalankan. Detail ada di file log."}
 
+    # ------------------------------------------------------------ settings & output
+
+    def get_settings(self) -> dict:
+        return {"ok": True, "settings": settings.load()}
+
+    def set_settings(self, changes: dict) -> dict:
+        allowed = {k: v for k, v in (changes or {}).items() if k in ("cutMode", "audioFormat")}
+        try:
+            return {"ok": True, "settings": settings.update(**allowed)}
+        except ValueError:
+            return {"ok": False, "message": "Pengaturan tidak valid."}
+        except OSError:
+            log.exception("Gagal menyimpan settings")
+            return {"ok": False, "message": "Gagal menyimpan pengaturan. Detail ada di file log."}
+
+    def choose_output_dir(self) -> dict:
+        """Buka dialog pilih folder; simpan pilihan ke settings."""
+        if self._window is None:
+            return {"ok": False, "message": "Jendela belum siap."}
+        current = settings.load()["outputDir"]
+        start_dir = current if Path(current).is_dir() else str(Path.home())
+        try:
+            picked = self._window.create_file_dialog(webview.FileDialog.FOLDER, directory=start_dir)
+        except Exception:  # noqa: BLE001
+            log.exception("Dialog folder gagal")
+            return {"ok": False, "message": "Dialog pilih folder gagal dibuka."}
+        if not picked:
+            return {"ok": True, "cancelled": True, "settings": settings.load()}
+        folder = picked[0] if isinstance(picked, (list, tuple)) else picked
+        try:
+            cutter.ensure_writable_dir(Path(folder))
+            return {"ok": True, "cancelled": False, "settings": settings.update(outputDir=str(Path(folder)))}
+        except cutter.CutError as e:
+            return {"ok": False, "message": str(e)}
+
+    def open_folder(self, path: str | None = None) -> dict:
+        """Buka folder di file manager. Kalau path adalah file, folder-nya dibuka dengan file itu terpilih.
+
+        Tidak pernah 'menjalankan' file: file hanya ditunjuk lewat explorer /select.
+        """
+        target = Path(path) if path else Path(settings.load()["outputDir"])
+        try:
+            if target.is_file():
+                if sys.platform == "win32":
+                    explorer = Path(os.environ.get("SystemRoot", "C:\\Windows")) / "explorer.exe"
+                    subprocess.Popen([str(explorer), "/select,", str(target)])
+                    return {"ok": True}
+                if sys.platform == "darwin":
+                    subprocess.Popen(["open", "-R", str(target)])
+                    return {"ok": True}
+                target = target.parent
+            if not target.is_dir():
+                return {"ok": False, "message": "Folder tidak ditemukan."}
+            if sys.platform == "win32":
+                os.startfile(str(target))  # noqa: S606 - hanya folder
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", str(target)])
+            else:
+                subprocess.Popen(["xdg-open", str(target)])
+            return {"ok": True}
+        except OSError:
+            log.exception("Gagal membuka folder %s", target)
+            return {"ok": False, "message": "Gagal membuka folder."}
+
+    # ------------------------------------------------------------ potong
+
+    def start_cut(self, params: dict) -> dict:
+        """params: {source, title, segments: [{name, start, end}], mode, audioFormat}.
+
+        Progress dikirim sebagai event
+        {"type": "cut", "jobId", "status": progress|segment_done|done|cancelled|error, ...}.
+        """
+        params = params or {}
+        source = self._cache_file(params.get("source"))
+        if source is None:
+            return {"ok": False, "message": "File sumber tidak ditemukan di cache. Download ulang dulu."}
+        mode = params.get("mode")
+        audio_format = params.get("audioFormat") or "m4a"
+        if mode not in settings.CUT_MODES or audio_format not in settings.AUDIO_FORMATS:
+            return {"ok": False, "message": "Mode potong tidak valid."}
+        try:
+            segments = cutter.validate_segments(params.get("segments"))
+        except cutter.CutError as e:
+            return {"ok": False, "message": str(e)}
+
+        with self._dl_lock:
+            downloading = self._dl_job is not None and self._dl_job.running
+        if downloading:
+            return {"ok": False, "message": "Tunggu download selesai dulu sebelum memotong."}
+        with self._cut_lock:
+            if self._cut_job is not None and self._cut_job.running:
+                return {"ok": False, "message": "Proses potong masih berjalan."}
+            out_dir = Path(settings.load()["outputDir"])
+            try:
+                settings.update(cutMode=mode, audioFormat=audio_format)
+            except (ValueError, OSError):
+                log.exception("Gagal menyimpan mode potong")
+            job = cutter.CutJob(source, str(params.get("title") or ""), segments, out_dir, mode,
+                                audio_format, emit=lambda **d: self._events.emit("cut", **d))
+            self._cut_job = job
+        threading.Thread(target=job.run, name=f"cut-{job.id}", daemon=True).start()
+        return {"ok": True, "jobId": job.id, "count": len(segments), "outputDir": str(out_dir)}
+
+    def cancel_cut(self) -> dict:
+        with self._cut_lock:
+            job = self._cut_job
+        if job is None or not job.running:
+            return {"ok": False, "message": "Tidak ada proses potong yang berjalan."}
+        threading.Thread(target=job.cancel, name="cut-cancel", daemon=True).start()
+        return {"ok": True}
+
+    @staticmethod
+    def _cache_file(path) -> Path | None:
+        """Path di dalam folder cache yang benar-benar ada, atau None."""
+        try:
+            p = Path(path).resolve()
+            root = downloader.cache_root().resolve()
+        except (OSError, TypeError, ValueError):
+            return None
+        return p if p.is_relative_to(root) and p.is_file() else None
+
     def _shutdown(self) -> None:
         """Dipanggil saat jendela ditutup: hentikan proses yang masih jalan."""
         with self._dl_lock:
-            job = self._dl_job
-        if job is not None and job.running:
-            job.cancel()
-            job.wait(10)
+            dl_job = self._dl_job
+        with self._cut_lock:
+            cut_job = self._cut_job
+        for job in (dl_job, cut_job):
+            if job is not None and job.running:
+                job.cancel()
+                job.wait(10)
         with self._info_lock:
             self._kill_info_proc_locked()
         with self._media_lock:
