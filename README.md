@@ -20,6 +20,7 @@ Atau cukup double-click / jalankan `scripts\run.bat` (otomatis membuat `.venv` s
 Tambahkan `--debug` (`python -m app.main --debug`) untuk membuka DevTools.
 
 Untuk membuat installer Windows (`.exe`) atau `.app`/`.dmg` macOS, lihat **[BUILD.md](BUILD.md)**.
+Checklist tes manual & cara menjalankan unit test: **[TESTING.md](TESTING.md)**.
 
 ## Binary
 
