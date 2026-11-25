@@ -19,6 +19,8 @@ Atau cukup double-click / jalankan `scripts\run.bat` (otomatis membuat `.venv` s
 
 Tambahkan `--debug` (`python -m app.main --debug`) untuk membuka DevTools.
 
+Untuk membuat installer Windows (`.exe`) atau `.app`/`.dmg` macOS, lihat **[BUILD.md](BUILD.md)**.
+
 ## Binary
 
 `bin/` tidak di-commit. `scripts/fetch_binaries.py` mengunduh versi terbaru untuk OS saat ini
