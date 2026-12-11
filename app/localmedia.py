@@ -27,11 +27,14 @@ class LocalMediaError(RuntimeError):
 
 
 def dialog_filters() -> tuple[str, ...]:
-    """Filter untuk dialog pilih file pywebview: 'Deskripsi (*.a;*.b)'."""
+    """Filter untuk dialog pilih file pywebview: 'Deskripsi (*.a;*.b)'.
+
+    Deskripsi hanya boleh huruf/angka/spasi (divalidasi webview.util.parse_file_type).
+    """
     def pattern(exts):
         return ";".join(f"*.{e}" for e in exts)
     return (
-        f"Video & audio ({pattern(VIDEO_EXTS + AUDIO_EXTS)})",
+        f"Video dan audio ({pattern(VIDEO_EXTS + AUDIO_EXTS)})",
         f"Video ({pattern(VIDEO_EXTS)})",
         f"Audio ({pattern(AUDIO_EXTS)})",
         "Semua file (*.*)",

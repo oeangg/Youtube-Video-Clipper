@@ -55,8 +55,11 @@ def test_parse_probe_rejects(data, msg):
 
 
 def test_dialog_filters_format():
+    from webview.util import parse_file_type
     filters = localmedia.dialog_filters()
-    assert filters[0].startswith("Video & audio (*.mp4;") and filters[0].endswith(")")
+    for f in filters:
+        parse_file_type(f)  # validator asli pywebview; raise ValueError kalau formatnya ditolak
+    assert filters[0].startswith("Video dan audio (*.mp4;") and filters[0].endswith(")")
     assert "*.mkv" in filters[1] and "*.mp3" in filters[2] and filters[-1] == "Semua file (*.*)"
 
 
