@@ -2,8 +2,10 @@
 
 Mode:
 - "fast"     : stream copy (-c copy). Cepat, tapi awal klip mundur ke keyframe terdekat.
-- "accurate" : re-encode libx264 CRF 18 preset veryfast + AAC 192k. Frame-accurate.
-Audio saja: m4a (copy / AAC) atau mp3 (selalu encode libmp3lame 192k).
+              Kontainer output mengikuti sumber (mp4/mov/mkv/webm; lainnya jadi mkv).
+- "accurate" : re-encode libx264 CRF 18 preset veryfast + AAC 192k ke mp4. Frame-accurate.
+Audio saja: m4a (copy kalau sumbernya AAC, selain itu encode AAC) atau mp3 (selalu encode libmp3lame 192k).
+Sumber bisa file cache (hasil download) atau file lokal yang dipilih user.
 """
 
 from __future__ import annotations
@@ -88,14 +90,26 @@ def unique_path(directory: Path, stem: str, ext: str, taken: set[str] | None = N
         n += 1
 
 
-def output_ext(kind: str, audio_format: str) -> str:
-    return "mp4" if kind == "video" else audio_format
+# Kontainer yang aman untuk stream copy dari sumber dengan ekstensi yang sama.
+_COPY_CONTAINERS = {".mp4": "mp4", ".m4v": "mp4", ".mov": "mov", ".mkv": "mkv", ".webm": "webm"}
+_MOV_FAMILY = {".mp4", ".m4v", ".mov", ".m4a"}
+
+
+def output_ext(kind: str, audio_format: str, mode: str = "accurate", source_suffix: str = ".mp4") -> str:
+    if kind != "video":
+        return audio_format
+    if mode == "fast":
+        # Stream copy: pakai kontainer sumber; mkv menerima hampir semua codec.
+        return _COPY_CONTAINERS.get(source_suffix.lower(), "mkv")
+    return "mp4"
 
 
 # ---------------------------------------------------------------- ffmpeg
 
 def build_command(ffmpeg: Path | str, src: Path, out: Path, start: float, end: float,
-                  kind: str, mode: str, audio_format: str = "m4a") -> list[str]:
+                  kind: str, mode: str, audio_format: str = "m4a", audio_copy: bool = True) -> list[str]:
+    """audio_copy=False: audio sumber bukan AAC, jadi m4a harus di-encode walau mode cepat."""
+    faststart = ["-movflags", "+faststart"] if Path(out).suffix.lower() in _MOV_FAMILY else []
     cmd = [str(ffmpeg), "-hide_banner", "-nostdin", "-n", "-loglevel", "error",
            "-nostats", "-progress", "pipe:1",
            "-ss", f"{start:.3f}", "-i", str(src), "-t", f"{end - start:.3f}"]
@@ -106,15 +120,15 @@ def build_command(ffmpeg: Path | str, src: Path, out: Path, start: float, end: f
         else:
             cmd += ["-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p",
                     "-c:a", "aac", "-b:a", "192k"]
-        cmd += ["-movflags", "+faststart"]
+        cmd += faststart
     else:
         cmd += ["-map", "0:a:0", "-vn"]
         if audio_format == "mp3":
             cmd += ["-c:a", "libmp3lame", "-b:a", "192k", "-id3v2_version", "3"]
-        elif mode == "fast":
-            cmd += ["-c:a", "copy", "-movflags", "+faststart"]
+        elif mode == "fast" and audio_copy:
+            cmd += ["-c:a", "copy", *faststart]
         else:
-            cmd += ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]
+            cmd += ["-c:a", "aac", "-b:a", "192k", *faststart]
     cmd.append(str(out))
     return cmd
 
@@ -189,10 +203,14 @@ class CutJob:
     EMIT_INTERVAL = 0.15
 
     def __init__(self, source: Path, title: str, segments: list[dict], output_dir: Path,
-                 mode: str, audio_format: str, emit: EmitFn):
+                 mode: str, audio_format: str, emit: EmitFn, kind: str | None = None,
+                 acodec: str | None = None):
+        """kind/acodec: dari ffprobe untuk file lokal; untuk file cache ditebak dari ekstensi."""
         self.id = uuid.uuid4().hex[:10]
         self.source = source
-        self.kind = KIND_BY_SUFFIX.get(source.suffix.lower(), "video")
+        self.kind = kind or KIND_BY_SUFFIX.get(source.suffix.lower(), "video")
+        # File cache selalu AAC; file lokal hanya di-copy ke m4a kalau audionya memang AAC.
+        self.audio_copy = acodec is None or acodec == "aac"
         self.title = title
         self.segments = segments
         self.output_dir = output_dir
@@ -231,7 +249,7 @@ class CutJob:
             total = sum(durations) or 1.0
             done_dur = 0.0
             taken: set[str] = set()
-            ext = output_ext(self.kind, self.audio_format)
+            ext = output_ext(self.kind, self.audio_format, self.mode, self.source.suffix)
             log.info("Potong mulai [%s] %d segmen, mode=%s, kind=%s, ext=%s -> %s",
                      self.id, len(self.segments), self.mode, self.kind, ext, self.output_dir)
 
@@ -268,7 +286,7 @@ class CutJob:
                  done_before: float, total: float) -> dict:
         dur = seg["end"] - seg["start"]
         cmd = build_command(ffmpeg, self.source, out, seg["start"], seg["end"],
-                            self.kind, self.mode, self.audio_format)
+                            self.kind, self.mode, self.audio_format, self.audio_copy)
         log.info("[%s] segmen %d '%s' %.3f-%.3f -> %s", self.id, index + 1, seg["name"],
                  seg["start"], seg["end"], out.name)
         log.debug("cmd: %s", cmd)

@@ -19,7 +19,7 @@ from pathlib import Path
 
 import webview
 
-from app import __version__, binaries, cutter, downloader, logs, paths, settings, youtube
+from app import __version__, binaries, cutter, downloader, localmedia, logs, paths, settings, youtube
 from app.media_server import MediaServer
 from app.events import EventEmitter
 
@@ -47,6 +47,9 @@ class Api:
         self._cut_lock = threading.Lock()
         self._cut_job: cutter.CutJob | None = None
         self._client_errors = 0
+        # File lokal yang sudah dipilih user lewat dialog: path (resolved) -> info ffprobe.
+        self._local_files: dict[str, dict] = {}
+        self._local_lock = threading.Lock()
 
     def _attach_window(self, window) -> None:
         self._window = window
@@ -189,15 +192,69 @@ class Api:
             return self._media
 
     def get_media_url(self, path: str) -> dict:
-        """URL http://127.0.0.1 untuk file di folder cache (dipakai <video>)."""
-        p = self._cache_file(path)
+        """URL http://127.0.0.1 untuk file cache atau file lokal yang sudah dibuka (dipakai <video>)."""
+        p, _ = self._source_file(path)
         if p is None:
-            return {"ok": False, "message": "File media tidak ditemukan di cache. Coba download ulang."}
+            return {"ok": False, "message": "File media tidak ditemukan. Download ulang atau buka lagi filenya."}
         try:
             return {"ok": True, "url": self._media_server().register(p)}
         except OSError:
             log.exception("Media server gagal")
             return {"ok": False, "message": "Server preview lokal gagal dijalankan. Detail ada di file log."}
+
+    # ------------------------------------------------------------ file lokal
+
+    def open_local_file(self) -> dict:
+        """Dialog pilih file video/audio dari komputer, lalu baca info-nya dengan ffprobe.
+
+        Return {"ok", "cancelled"} atau {"ok", "cancelled": False, "file": {...info}}.
+        """
+        if self._window is None:
+            return {"ok": False, "message": "Jendela belum siap."}
+        try:
+            picked = self._window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=False,
+                                                     file_types=localmedia.dialog_filters())
+        except Exception:  # noqa: BLE001
+            log.exception("Dialog pilih file gagal")
+            return {"ok": False, "message": "Dialog pilih file gagal dibuka."}
+        if not picked:
+            return {"ok": True, "cancelled": True}
+        chosen = picked[0] if isinstance(picked, (list, tuple)) else picked
+        return self._register_local_file(chosen)
+
+    def _register_local_file(self, path) -> dict:
+        try:
+            p = Path(path).resolve()
+            info = localmedia.probe(p)
+        except (localmedia.LocalMediaError, binaries.BinaryMissingError) as e:
+            return {"ok": False, "message": str(e)}
+        except OSError:
+            log.exception("Gagal membaca file lokal %s", path)
+            return {"ok": False, "message": "File tidak bisa dibaca. Pastikan file tidak sedang dipakai aplikasi lain."}
+        except Exception:  # noqa: BLE001
+            log.exception("Gagal membuka file lokal %s", path)
+            return {"ok": False, "message": MSG_UNEXPECTED}
+        with self._local_lock:
+            self._local_files[str(p)] = info
+        return {"ok": True, "cancelled": False, "file": info}
+
+    def _source_file(self, path) -> tuple[Path | None, dict | None]:
+        """(path, info file lokal | None) untuk sumber yang boleh dipakai, atau (None, None).
+
+        Boleh: file di folder cache, atau file lokal yang sudah dipilih user lewat dialog.
+        """
+        p = self._cache_file(path)
+        if p is not None:
+            return p, None
+        try:
+            p = Path(path).resolve()
+        except (OSError, TypeError, ValueError):
+            return None, None
+        with self._local_lock:
+            info = self._local_files.get(str(p))
+        if info is None or not p.is_file():
+            return None, None
+        return p, info
 
     # ------------------------------------------------------------ settings & output
 
@@ -272,9 +329,9 @@ class Api:
         {"type": "cut", "jobId", "status": progress|segment_done|done|cancelled|error, ...}.
         """
         params = params or {}
-        source = self._cache_file(params.get("source"))
+        source, local = self._source_file(params.get("source"))
         if source is None:
-            return {"ok": False, "message": "File sumber tidak ditemukan di cache. Download ulang dulu."}
+            return {"ok": False, "message": "File sumber tidak ditemukan. Download ulang atau buka lagi filenya."}
         mode = params.get("mode")
         audio_format = params.get("audioFormat") or "m4a"
         if mode not in settings.CUT_MODES or audio_format not in settings.AUDIO_FORMATS:
@@ -297,7 +354,9 @@ class Api:
             except (ValueError, OSError):
                 log.exception("Gagal menyimpan mode potong")
             job = cutter.CutJob(source, str(params.get("title") or ""), segments, out_dir, mode,
-                                audio_format, emit=lambda **d: self._events.emit("cut", **d))
+                                audio_format, emit=lambda **d: self._events.emit("cut", **d),
+                                kind=local["kind"] if local else None,
+                                acodec=local["acodec"] if local else None)
             self._cut_job = job
         threading.Thread(target=job.run, name=f"cut-{job.id}", daemon=True).start()
         return {"ok": True, "jobId": job.id, "count": len(segments), "outputDir": str(out_dir)}
@@ -344,7 +403,7 @@ class Api:
             return {"ok": False, "message": f"{busy} Tunggu selesai dulu sebelum membersihkan cache."}
         with self._media_lock:
             if self._media is not None:
-                self._media.forget_all()
+                self._media.forget_under(downloader.cache_root())
         try:
             res = downloader.clear_cache()
             info = downloader.cache_info()

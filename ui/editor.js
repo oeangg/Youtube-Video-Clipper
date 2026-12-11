@@ -37,11 +37,33 @@
     raf: 0,
     seekRaf: 0,
     seekTarget: 0,
+    // Mode tanpa preview: file lokal yang tidak bisa diputar WebView2 (mis. HEVC/AVI/WMV).
+    // Timeline & segmen tetap jalan memakai durasi dari ffprobe dan playhead "virtual".
+    fallbackDuration: 0,
+    noPreview: false,
+    virtualT: 0,
   };
+
+  const EMPTY_HTML = $("#player-empty").innerHTML;
+
+  /** Posisi playhead (detik): dari <video>, atau virtual kalau tidak ada preview. */
+  function getT() {
+    return ed.noPreview ? ed.virtualT : (video.currentTime || 0);
+  }
+
+  function setT(t) {
+    if (ed.noPreview) ed.virtualT = t;
+    else video.currentTime = t;
+  }
 
   // ------------------------------------------------------------ media
 
-  async function loadMedia({ path, videoId, title, quality, kind, thumbnail }) {
+  /**
+   * Buka file media di player.
+   * label: teks sumber (default "<quality>p" / "Audio"); duration: durasi dari ffprobe (file lokal),
+   * dipakai untuk mode tanpa preview kalau WebView2 tidak bisa memutar filenya.
+   */
+  async function loadMedia({ path, videoId, title, quality, kind, thumbnail, label, duration }) {
     let res;
     try {
       res = await window.pywebview.api.get_media_url(path);
@@ -55,22 +77,37 @@
     }
     stopPreview();
     const sameVideo = ed.videoId === videoId && ed.ready;
-    ed.pendingSeek = sameVideo ? video.currentTime : 0;
+    ed.pendingSeek = sameVideo ? getT() : 0;
     ed.ready = false;
     ed.videoId = videoId;
+    ed.fallbackDuration = duration || 0;
+    setNoPreview(false);
     setControlsEnabled(false);
 
     video.poster = kind === "audio" ? (thumbnail || "") : "";
     video.src = res.url;
     video.load();
     $("#player-empty").classList.add("hidden");
-    const label = kind === "audio" ? "Audio" : `${quality}p`;
-    $("#player-source").textContent = `${label} · ${title || ""}`;
+    const sourceLabel = label || (kind === "audio" ? "Audio" : `${quality}p`);
+    $("#player-source").textContent = `${sourceLabel} · ${title || ""}`;
     $("#player-source").title = path;
   }
 
-  video.addEventListener("loadedmetadata", () => {
-    ed.duration = roundMs(video.duration || 0);
+  function setNoPreview(on) {
+    ed.noPreview = on;
+    timelineEl.classList.toggle("no-preview", on);
+    const empty = $("#player-empty");
+    empty.classList.toggle("no-preview", on);
+    empty.innerHTML = on
+      ? "Preview tidak tersedia: format/codec file ini tidak bisa diputar di aplikasi.<br />"
+        + "Segmen tetap bisa dibuat — klik timeline untuk memindah playhead, atau ketik waktu start/end.<br />"
+        + "Hasil potong tetap normal. Untuk potongan yang pas, pakai mode <b>Akurat</b>."
+      : EMPTY_HTML;
+  }
+
+  /** Siapkan store segmen + timeline untuk durasi yang diketahui. */
+  function setupTimeline(duration) {
+    ed.duration = roundMs(duration || 0);
     let store = ed.stores.get(ed.videoId);
     if (!store) {
       store = new SegmentStore(ed.duration);
@@ -82,26 +119,54 @@
     if (ed.selectedId != null && !store.get(ed.selectedId)) ed.selectedId = null;
     ed.rowErrors.clear();
     ed.ready = true;
-    if (ed.pendingSeek) video.currentTime = Math.min(ed.pendingSeek, ed.duration);
+    if (ed.pendingSeek) setT(Math.min(ed.pendingSeek, ed.duration));
     $("#time-total").textContent = formatTime(ed.duration);
     setControlsEnabled(true);
     renderRuler();
     renderAll();
     updateTime();
+  }
+
+  video.addEventListener("loadedmetadata", () => {
+    if (ed.noPreview) return;
+    setupTimeline(video.duration);
     log(`Siap diputar (durasi ${formatTime(ed.duration)}).`, "ok");
   });
 
+  /** File lokal yang tidak bisa diputar: lanjut tanpa preview memakai durasi dari ffprobe. */
+  function enterNoPreview() {
+    const keepT = ed.ready ? getT() : ed.pendingSeek;
+    stopPreview();
+    setNoPreview(true);
+    ed.virtualT = 0;
+    ed.pendingSeek = keepT;
+    video.removeAttribute("src");
+    video.removeAttribute("poster");
+    video.load();
+    $("#player-empty").classList.remove("hidden");
+    setupTimeline(ed.fallbackDuration);
+    updatePlayIcon();
+    log(`File tidak bisa di-preview; mode tanpa preview (durasi ${formatTime(ed.duration)}).`, "err");
+  }
+
   video.addEventListener("error", () => {
-    if (!video.src) return;
+    if (!video.src || ed.noPreview) return;
+    if (ed.fallbackDuration) {
+      showToast("Preview tidak tersedia untuk format ini, tapi file tetap bisa dipotong.", "err");
+      enterNoPreview();
+      return;
+    }
     const msg = "File tidak bisa diputar di preview. Coba download ulang atau pilih kualitas lain.";
     showToast(msg, "err");
     log(`${msg} (kode ${video.error?.code ?? "?"})`, "err");
   });
 
   function setControlsEnabled(on) {
-    for (const id of ["#btn-play", "#btn-back", "#btn-fwd", "#playback-rate", "#btn-mute",
-      "#btn-set-start", "#btn-set-end", "#btn-add-segment"]) {
+    for (const id of ["#btn-back", "#btn-fwd", "#btn-set-start", "#btn-set-end", "#btn-add-segment"]) {
       $(id).disabled = !on;
+    }
+    for (const id of ["#btn-play", "#playback-rate", "#btn-mute"]) {
+      $(id).disabled = !on || ed.noPreview;
     }
     timelineEl.classList.toggle("disabled", !on);
   }
@@ -109,7 +174,7 @@
   // ------------------------------------------------------------ playback
 
   function togglePlay() {
-    if (!ed.ready) return;
+    if (!ed.ready || ed.noPreview) return;
     if (video.paused || video.ended) {
       if (video.ended || video.currentTime >= ed.duration) video.currentTime = 0;
       video.play().catch((err) => log(`Gagal memutar: ${err}`, "err"));
@@ -121,12 +186,12 @@
   function seekTo(t, { keepPreview = false } = {}) {
     if (!ed.ready) return;
     if (!keepPreview) stopPreview();
-    video.currentTime = Math.min(ed.duration, Math.max(0, t));
+    setT(Math.min(ed.duration, Math.max(0, t)));
     updateTime();
   }
 
   function seekBy(delta) {
-    seekTo(roundMs(video.currentTime + delta));
+    seekTo(roundMs(getT() + delta));
   }
 
   /** Seek yang digabung per frame (dipakai saat drag supaya tidak membanjiri decoder). */
@@ -135,13 +200,13 @@
     if (ed.seekRaf) return;
     ed.seekRaf = requestAnimationFrame(() => {
       ed.seekRaf = 0;
-      video.currentTime = ed.seekTarget;
+      setT(ed.seekTarget);
       updateTime();
     });
   }
 
   function updateTime() {
-    const t = video.currentTime || 0;
+    const t = getT();
     $("#time-current").textContent = formatTime(t);
     const pct = ed.duration ? (t / ed.duration) * 100 : 0;
     $("#tl-playhead").style.left = `${Math.min(100, Math.max(0, pct))}%`;
@@ -186,7 +251,7 @@
 
   function startPreview(id) {
     const seg = ed.store.get(id);
-    if (!seg) return;
+    if (!seg || ed.noPreview) return;
     ed.preview = { id, end: seg.end };
     select(id);
     video.currentTime = seg.start;
@@ -223,7 +288,7 @@
   // ------------------------------------------------------------ segmen: aksi
 
   function currentT() {
-    return roundMs(video.currentTime || 0);
+    return roundMs(getT());
   }
 
   function addSegmentAt(start, end) {
@@ -669,6 +734,8 @@
     ed.store = null;
     ed.duration = 0;
     ed.selectedId = null;
+    ed.fallbackDuration = 0;
+    setNoPreview(false);
     setControlsEnabled(false);
     $("#player-empty").classList.remove("hidden");
     $("#player-source").textContent = "";

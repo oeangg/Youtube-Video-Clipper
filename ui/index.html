@@ -18,6 +18,7 @@
         <input id="url-input" type="text" class="input" placeholder="Tempel link YouTube di sini…  (https://www.youtube.com/watch?v=…)" />
         <button id="btn-fetch" type="submit" class="btn btn-primary">Ambil Info</button>
       </form>
+      <button id="btn-open-file" class="btn" disabled title="Potong video/audio yang sudah ada di komputer (tanpa download)">Buka File…</button>
       <div class="bridge-status" id="bridge-status" title="Status koneksi ke backend Python">
         <span class="dot"></span><span class="label">Menghubungkan…</span>
       </div>
@@ -74,7 +75,7 @@
           </div>
           <div class="player-wrap">
             <video id="player" preload="auto" playsinline></video>
-            <div class="player-empty" id="player-empty">Video akan muncul di sini setelah di-download.</div>
+            <div class="player-empty" id="player-empty">Video akan muncul di sini setelah di-download atau dibuka lewat <b>Buka File…</b></div>
           </div>
           <div class="player-controls">
             <button class="icon-btn" id="btn-play" disabled title="Play / Pause (Spasi)"></button>
@@ -161,7 +162,7 @@
             <div class="hint" id="cut-mode-hint"></div>
           </div>
           <button class="btn btn-primary btn-block" id="btn-cut" disabled>Potong Semua Segmen</button>
-          <div class="hint center" id="cut-hint">Download video dan buat segmen dulu.</div>
+          <div class="hint center" id="cut-hint">Download video (atau buka file) dan buat segmen dulu.</div>
         </div>
 
         <div class="card" id="card-progress">

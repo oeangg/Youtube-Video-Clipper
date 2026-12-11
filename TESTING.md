@@ -25,6 +25,7 @@ node --test tests\js\logic.test.cjs       :: test JS saja (butuh Node.js)
 | `test_media_server.py` | HTTP Range (206/416/HEAD), token acak, tolak file di luar cache |
 | `test_cutter.py` | Sanitasi nama file, penomoran `(1)`, command ffmpeg, progress, potong sungguhan (akurat/cepat/m4a/mp3), error per segmen, cancel |
 | `test_api_cut.py` | Validasi `start_cut`, settings, `open_folder` tidak pernah menjalankan file |
+| `test_localmedia.py` | **Buka File…**: parsing ffprobe, file yang tidak dipilih lewat dialog ditolak, kontainer output (mkv/webm/mov), audio non-AAC di-encode, potong MKV & MP3 sungguhan, bersihkan cache tidak menutup file lokal |
 | `test_polish.py` | Registry proses & `kill_all`, kill anak-cucu proses, pesan error baru, batas panjang path, bersihkan cache, Tentang, log error UI |
 | `test_js.py` → `tests/js/logic.test.cjs` | Format/parse waktu `hh:mm:ss.mmm`, validasi segmen, overlap, lane timeline, drag |
 
@@ -158,6 +159,25 @@ Kolom "Hasil yang diharapkan" adalah patokan lulus. Centang kalau sesuai; catat 
 | F16 | **Gagal:** pilih folder read-only (mis. `C:\Windows`) | "Folder output tidak bisa ditulis… Pilih folder lain." |
 | F17 | **Gagal:** folder output dengan path sangat panjang | Nama file dipendekkan otomatis, atau pesan "Path folder output terlalu panjang…" |
 | F18 | **Gagal:** hapus/rename folder output saat app terbuka lalu potong | Folder dibuat ulang otomatis, atau pesan jelas kalau tidak bisa |
+
+### F2. Buka file lokal (tanpa download)
+
+Siapkan beberapa file di komputer: MP4 dari HP, MKV, MP3, dan satu file yang codec-nya tidak didukung
+preview (mis. `.avi` lama, `.wmv`, atau video HEVC/H.265).
+
+| # | Langkah | Hasil yang diharapkan |
+|---|---|---|
+| L1 | Klik **Buka File…** lalu batal di dialog | Tidak ada perubahan |
+| L2 | Buka file MP4 | Player memutar video; label "File lokal (MP4) · <nama file>"; progress "File lokal dibuka" + ukuran & codec |
+| L3 | Buat 2 segmen → **Potong**, mode Akurat | Hasil `<nama file> - Klip 1.mp4` dst. di folder output; file asli tidak berubah |
+| L4 | Buka file MKV, mode **Cepat** | Hint menyebut "Hasil disimpan sebagai .mkv"; hasil `.mkv` bisa diputar |
+| L5 | Buka file MP3 → potong sebagai M4A dan MP3 | Opsi "Format audio" muncul; hasil `.m4a` dan `.mp3` bisa diputar |
+| L6 | Buka file AVI/WMV/HEVC | Toast "Preview tidak tersedia…"; player menampilkan penjelasan; tombol Play mati; timeline tetap bisa diklik (playhead pindah), **+ Segmen**, I/O, dan ketik waktu manual tetap jalan |
+| L7 | Potong file L6 mode Akurat | Hasil `.mp4` (H.264/AAC), durasi pas |
+| L8 | Buka file teks yang di-rename jadi `.mp4` | Pesan "File ini tidak dikenali sebagai video/audio, atau filenya rusak." |
+| L9 | Saat download/potong berjalan | Tombol **Buka File…** mati |
+| L10 | Buka file lokal → **Bersihkan cache** | File lokal tetap terbuka dan bisa diputar |
+| L11 | Buka file A, buat segmen, buka file B, lalu buka A lagi | Segmen file A masih ada |
 
 ### G. Bantuan, cache, log
 

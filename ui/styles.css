@@ -202,6 +202,9 @@ select.input { padding-right: 28px; }
   background: #0b0d11;
 }
 .player-empty.hidden { display: none; }
+.player-empty.no-preview { padding: 24px; text-align: center; line-height: 1.6; background: rgba(11, 13, 17, 0.82); }
+.player-empty.no-preview b { color: var(--text); }
+.timeline.no-preview ~ .segments .seg-preview { visibility: hidden; }
 
 .player-controls { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
 .player-controls .spacer { flex: 1; }

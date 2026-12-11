@@ -1,4 +1,4 @@
-"""HTTP server lokal (127.0.0.1, port acak) untuk menyajikan file cache ke <video>/<audio>.
+"""HTTP server lokal (127.0.0.1, port acak) untuk menyajikan file cache / file lokal ke <video>.
 
 - Hanya file yang sudah di-`register()` yang bisa diakses, lewat URL berisi token acak:
   http://127.0.0.1:<port>/media/<token>/<nama-file>
@@ -29,6 +29,12 @@ _MIME = {
     ".webm": "video/webm",
     ".mkv": "video/x-matroska",
     ".opus": "audio/ogg",
+    ".ogg": "audio/ogg",
+    ".m4v": "video/mp4",
+    ".mov": "video/quicktime",
+    ".wav": "audio/wav",
+    ".flac": "audio/flac",
+    ".aac": "audio/aac",
 }
 
 _RANGE_RE = re.compile(r"^(\d*)-(\d*)$")
@@ -186,6 +192,13 @@ class MediaServer:
         with self._lock:
             self._files.clear()
             self._tokens.clear()
+
+    def forget_under(self, root: Path) -> None:
+        """Cabut URL untuk file di dalam folder `root` saja (file lokal user tetap bisa diputar)."""
+        root = Path(root).resolve()
+        with self._lock:
+            for path in [p for p in self._tokens if p.is_relative_to(root)]:
+                self._files.pop(self._tokens.pop(path), None)
 
     def lookup(self, token: str) -> Path | None:
         with self._lock:

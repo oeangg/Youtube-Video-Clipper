@@ -312,7 +312,7 @@ $("#url-form").addEventListener("submit", (e) => {
 // ---------- Download ----------
 
 state.dlJobId = null;
-state.media = null; // { path, quality, videoId, title }
+state.media = null; // { path, kind, quality, videoId, title, local?, ext? }
 
 function formatSpeed(bps) {
   if (!bps) return "";
@@ -341,6 +341,12 @@ function updateBusyUI() {
   cancel.disabled = !busy || state.cancelling;
   cancel.textContent = state.cancelling ? "Membatalkan…" : "Batal";
 
+  const openFile = $("#btn-open-file");
+  openFile.disabled = busy || pending.has("openLocal") || !window.pywebview?.api;
+  openFile.innerHTML = pending.has("openLocal") ? '<span class="spinner"></span>Membaca…' : "Buka File…";
+  openFile.title = busy ? "Tunggu download/potong selesai dulu"
+    : "Potong video/audio yang sudah ada di komputer (tanpa download)";
+
   const upd = $("#btn-update-ytdlp");
   upd.disabled = busy || pending.has("updateYtdlp") || pending.has("binaries")
     || !(typeof binaryStatus !== "undefined" && binaryStatus?.binaries?.["yt-dlp"]?.found);
@@ -361,7 +367,7 @@ function updateBusyUI() {
     ? '<span class="spinner"></span>Memotong…'
     : count > 1 ? `Potong ${count} Segmen` : "Potong Segmen";
   $("#cut-hint").textContent = !state.media
-    ? "Download video dulu."
+    ? "Download video atau buka file dari komputer dulu."
     : count === 0 ? "Buat minimal satu segmen di timeline." : "";
   $("#cut-hint").hidden = !$("#cut-hint").textContent;
 
@@ -499,6 +505,51 @@ async function cancelActive() {
 }
 
 $("#btn-download").addEventListener("click", () => guarded("download", startDownload));
+
+// ---------- File lokal (tanpa download) ----------
+
+async function openLocalFile() {
+  if (state.dlJobId || state.cutJobId) return;
+  const res = await window.pywebview.api.open_local_file();
+  if (!res.ok) {
+    showToast(res.message, "err");
+    log(res.message, "err");
+    return;
+  }
+  if (res.cancelled) return;
+  const f = res.file;
+  state.media = {
+    path: f.path,
+    kind: f.kind,
+    quality: null,
+    videoId: f.id,
+    title: f.title,
+    local: true,
+    ext: f.ext,
+  };
+  if (state.settings) setRadio("audio-format", state.settings.audioFormat);
+  updateOutputOptions();
+  updateBusyUI();
+  $("#file-ready-path").textContent = f.path;
+  $("#file-ready-path").title = f.path;
+  $("#file-ready").hidden = false;
+  $("#cut-results").hidden = true;
+  const detail = f.kind === "video"
+    ? `${f.width && f.height ? `${f.width}×${f.height}, ` : ""}${f.vcodec || "?"}/${f.acodec || "-"}`
+    : (f.acodec || "audio");
+  setProgress({ text: "File lokal dibuka", overall: 100, sub: `${formatBytes(f.sizeBytes).replace("~", "")} · ${detail}`, mode: "done" });
+  log(`File lokal: ${f.fileName} (${f.kind}, ${detail})`, "ok");
+  window.Editor.loadMedia({
+    path: f.path,
+    videoId: f.id,
+    title: f.title,
+    kind: f.kind,
+    label: `File lokal (${f.ext.toUpperCase() || "?"})`,
+    duration: f.duration,
+  });
+}
+
+$("#btn-open-file").addEventListener("click", () => guarded("openLocal", openLocalFile));
 $("#btn-cancel").addEventListener("click", () => guarded("cancel", cancelActive));
 
 // ---------- Output & potong ----------
@@ -557,6 +608,10 @@ function updateOutputOptions() {
     hint = mode === "fast"
       ? "Cepat: tanpa encode ulang. Awal klip bisa mundur ke keyframe terdekat (±beberapa detik)."
       : "Akurat: encode ulang H.264 (CRF 18) + AAC. Pas di frame, tapi lebih lama.";
+    const ext = state.media?.local ? state.media.ext : "mp4";
+    if (mode === "fast" && !["mp4", "m4v", "mov"].includes(ext)) {
+      hint += ` Hasil disimpan sebagai .${ext === "webm" ? "webm" : "mkv"} (format asli dipertahankan).`;
+    }
   }
   $("#cut-mode-hint").textContent = hint;
 }
@@ -796,7 +851,8 @@ async function clearCacheFlow() {
     title: "Bersihkan cache?",
     body: [
       `File unduhan dari ${state.cache.videos} video (${size}) akan dihapus dari cache.`,
-      "Klip hasil potong di folder output TIDAK ikut terhapus. Video yang sedang dibuka di player akan ditutup; " +
+      "Klip hasil potong di folder output dan file lokal yang Anda buka TIDAK ikut terhapus. " +
+        "Video hasil download yang sedang dibuka di player akan ditutup; " +
         "segmennya tetap diingat selama aplikasi masih terbuka.",
     ],
     actions: [{ label: "Batal", value: false }, { label: `Hapus ${size}`, value: true, kind: "danger" }],
@@ -806,10 +862,12 @@ async function clearCacheFlow() {
     showToast("Tunggu download/potong selesai dulu.", "err");
     return;
   }
-  window.Editor.unload();
-  state.media = null;
-  $("#file-ready").hidden = true;
-  updateOutputOptions();
+  if (!state.media?.local) { // file lokal tidak ada di cache, jadi tetap dibuka
+    window.Editor.unload();
+    state.media = null;
+    $("#file-ready").hidden = true;
+    updateOutputOptions();
+  }
   const res = await window.pywebview.api.clear_cache();
   if (!res.ok) {
     showToast(res.message, "err");

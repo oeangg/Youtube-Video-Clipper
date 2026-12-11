@@ -1,7 +1,8 @@
 # YT Clipper
 
 Aplikasi desktop untuk download video YouTube dan memotongnya jadi beberapa klip.
-Lihat `CLAUDE.md` untuk spesifikasi dan aturan arsitektur.
+Video/audio yang sudah ada di komputer juga bisa langsung dipotong lewat tombol **Buka File…**
+(tanpa download). Lihat `CLAUDE.md` untuk spesifikasi dan aturan arsitektur.
 
 ## Menjalankan di Windows (development)
 

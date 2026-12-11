@@ -15,6 +15,7 @@ Aplikasi desktop untuk download video YouTube dan memotongnya jadi beberapa klip
 5. Mode potong: "Cepat" (stream copy, tidak frame-accurate) dan "Akurat" (re-encode H.264/AAC)
 6. Progress bar untuk download & potong, tombol cancel
 7. Folder output bisa dipilih dan diingat (settings JSON di folder app data user)
+8. Buka file video/audio lokal (tanpa download) lalu potong dengan editor yang sama; file yang tidak bisa di-preview tetap bisa dipotong (mode tanpa preview, durasi dari ffprobe)
 
 ## Aturan arsitektur
 - Struktur: `app/` (Python backend), `ui/` (frontend), `bin/` (binary, tidak di-commit), `scripts/`, `tests/`

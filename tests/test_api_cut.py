@@ -31,7 +31,7 @@ def test_start_cut_rejects_source_outside_cache(api, tmp_path):
     outside = tmp_path / "lain.mp4"
     outside.write_bytes(b"x")
     res = api.start_cut({"source": str(outside), "segments": SEG, "mode": "fast"})
-    assert res["ok"] is False and "cache" in res["message"]
+    assert res["ok"] is False and "tidak ditemukan" in res["message"]
 
 
 @pytest.mark.parametrize("params, msg", [
