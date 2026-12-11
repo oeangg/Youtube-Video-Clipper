@@ -111,7 +111,9 @@ def test_settings_roundtrip(tmp_path, monkeypatch):
     s = settings.load()
     assert s["cutMode"] == "fast" and s["audioFormat"] == "m4a" and Path(s["outputDir"]).is_absolute()
     settings.update(outputDir=str(tmp_path / "out"), cutMode="accurate", audioFormat="mp3")
-    assert settings.load() == {"outputDir": str(tmp_path / "out"), "cutMode": "accurate", "audioFormat": "mp3"}
+    loaded = settings.load()
+    assert {k: loaded[k] for k in ("outputDir", "cutMode", "audioFormat")} == {
+        "outputDir": str(tmp_path / "out"), "cutMode": "accurate", "audioFormat": "mp3"}
     with pytest.raises(ValueError):
         settings.update(cutMode="turbo")
     with pytest.raises(ValueError):

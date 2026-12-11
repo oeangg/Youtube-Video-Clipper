@@ -50,6 +50,10 @@
           </div>
           <div class="player-wrap">
             <video id="player" preload="auto" playsinline></video>
+            <div class="crop-overlay" id="crop-overlay" hidden>
+              <div class="crop-box" id="crop-box" title="Seret ke kiri/kanan untuk memilih bagian yang diambil"><span>9:16 · seret untuk geser</span></div>
+            </div>
+            <div class="crop-badge" id="crop-badge" hidden>9:16 · video utuh + latar blur</div>
             <div class="player-empty" id="player-empty"><div>Video akan muncul di sini setelah di-download atau dibuka lewat <b>Buka File…</b></div></div>
           </div>
           <div class="player-controls">
@@ -154,6 +158,18 @@
               <label><input type="radio" name="audio-format" value="m4a" checked /><span>M4A</span></label>
               <label><input type="radio" name="audio-format" value="mp3" /><span>MP3</span></label>
             </div>
+          </div>
+          <div class="field" id="aspect-field" hidden>
+            <label>Format video</label>
+            <div class="segmented" role="radiogroup">
+              <label><input type="radio" name="aspect" value="original" checked /><span>Asli</span></label>
+              <label><input type="radio" name="aspect" value="vertical" /><span>Vertikal 9:16</span></label>
+            </div>
+            <div class="segmented sub" id="vertical-fit" role="radiogroup" hidden>
+              <label><input type="radio" name="vertical-fit" value="crop" checked /><span>Crop</span></label>
+              <label><input type="radio" name="vertical-fit" value="blur" /><span>Utuh + latar blur</span></label>
+            </div>
+            <div class="hint" id="aspect-hint"></div>
           </div>
           <div class="field" id="cut-mode-field">
             <label>Mode potong</label>

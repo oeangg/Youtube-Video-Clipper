@@ -132,6 +132,7 @@
   video.addEventListener("loadedmetadata", () => {
     if (ed.noPreview) return;
     setupTimeline(video.duration);
+    layoutCrop();
     log(`Siap diputar (durasi ${formatTime(ed.duration)}).`, "ok");
   });
 
@@ -147,6 +148,7 @@
     video.load();
     $("#player-empty").classList.remove("hidden");
     setupTimeline(ed.fallbackDuration);
+    layoutCrop();
     updatePlayIcon();
     log(`File tidak bisa di-preview; mode tanpa preview (durasi ${formatTime(ed.duration)}).`, "err");
   }
@@ -172,6 +174,87 @@
     }
     timelineEl.classList.toggle("disabled", !on);
   }
+
+  // ------------------------------------------------------------ bingkai crop 9:16
+
+  const wrapEl = video.parentElement;
+  const crop = { mode: null, x: 0.5, onChange: null, drag: null };
+
+  /** mode: null | "crop" | "blur". onChange(x, final) dipanggil saat bingkai digeser. */
+  function setCropOverlay({ mode = null, x = 0.5, onChange = null } = {}) {
+    crop.mode = mode;
+    crop.x = Math.min(1, Math.max(0, Number(x) || 0));
+    crop.onChange = onChange;
+    layoutCrop();
+  }
+
+  /** Area tampilan video sebenarnya di dalam player (object-fit: contain). */
+  function videoRect() {
+    const W = wrapEl.clientWidth, H = wrapEl.clientHeight;
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (!vw || !vh || !W || !H) return null;
+    const va = vw / vh;
+    if (W / H > va) {
+      const w = H * va;
+      return { left: (W - w) / 2, top: 0, w, h: H, va };
+    }
+    const h = W / va;
+    return { left: 0, top: (H - h) / 2, w: W, h, va };
+  }
+
+  function cropBoxRect(r) {
+    if (r.va > 9 / 16) {
+      const bw = r.h * 9 / 16;
+      return { left: r.left + (r.w - bw) * crop.x, top: r.top, w: bw, h: r.h, free: r.w - bw };
+    }
+    const bh = r.w * 16 / 9;
+    return { left: r.left, top: r.top + (r.h - bh) / 2, w: r.w, h: bh, free: 0 };
+  }
+
+  function layoutCrop() {
+    const canShow = ed.ready && !ed.noPreview && video.videoWidth > 0;
+    $("#crop-badge").hidden = !(canShow && crop.mode === "blur");
+    const overlay = $("#crop-overlay");
+    const r = canShow && crop.mode === "crop" ? videoRect() : null;
+    overlay.hidden = !r;
+    if (!r) return;
+    const b = cropBoxRect(r);
+    const box = $("#crop-box");
+    box.style.left = `${b.left}px`;
+    box.style.top = `${b.top}px`;
+    box.style.width = `${b.w}px`;
+    box.style.height = `${b.h}px`;
+    box.style.cursor = b.free > 0 ? "" : "default";
+  }
+
+  const cropBox = $("#crop-box");
+  cropBox.addEventListener("pointerdown", (e) => {
+    const r = videoRect();
+    if (!r || e.button !== 0) return;
+    const b = cropBoxRect(r);
+    if (b.free <= 0) return;
+    e.preventDefault();
+    try { cropBox.setPointerCapture(e.pointerId); } catch { /* abaikan */ }
+    crop.drag = { x0: e.clientX, left0: b.left, r, free: b.free };
+    cropBox.classList.add("dragging");
+  });
+  cropBox.addEventListener("pointermove", (e) => {
+    const d = crop.drag;
+    if (!d) return;
+    const left = Math.min(d.r.left + d.free, Math.max(d.r.left, d.left0 + e.clientX - d.x0));
+    crop.x = Math.round(((left - d.r.left) / d.free) * 1000) / 1000;
+    layoutCrop();
+    crop.onChange?.(crop.x, false);
+  });
+  function endCropDrag() {
+    if (!crop.drag) return;
+    crop.drag = null;
+    cropBox.classList.remove("dragging");
+    crop.onChange?.(crop.x, true);
+  }
+  cropBox.addEventListener("pointerup", endCropDrag);
+  cropBox.addEventListener("pointercancel", endCropDrag);
+  new ResizeObserver(layoutCrop).observe(wrapEl);
 
   // ------------------------------------------------------------ segmen tersimpan (per video)
 
@@ -791,6 +874,7 @@
     renderAll();
     updateSummary([], new Map());
     updateTime();
+    layoutCrop();
   }
 
   // ------------------------------------------------------------ API untuk app.js
@@ -798,6 +882,7 @@
   window.Editor = {
     loadMedia,
     unload,
+    setCropOverlay,
     /** Segmen video yang sedang dibuka (salinan). */
     segments: () => (ed.store ? ed.store.list() : []),
     get duration() { return ed.duration; },

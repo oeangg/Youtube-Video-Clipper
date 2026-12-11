@@ -17,6 +17,8 @@ FILE_NAME = "settings.json"
 
 CUT_MODES = ("fast", "accurate")
 AUDIO_FORMATS = ("m4a", "mp3")
+ASPECTS = ("original", "vertical")
+VERTICAL_FITS = ("crop", "blur")
 
 _lock = threading.Lock()
 
@@ -34,7 +36,8 @@ def default_output_dir() -> str:
 
 
 def defaults() -> dict:
-    return {"outputDir": default_output_dir(), "cutMode": "fast", "audioFormat": "m4a"}
+    return {"outputDir": default_output_dir(), "cutMode": "fast", "audioFormat": "m4a",
+            "aspect": "original", "verticalFit": "crop", "cropX": 0.5}
 
 
 def _validate(key: str, value) -> bool:
@@ -44,6 +47,12 @@ def _validate(key: str, value) -> bool:
         return value in CUT_MODES
     if key == "audioFormat":
         return value in AUDIO_FORMATS
+    if key == "aspect":
+        return value in ASPECTS
+    if key == "verticalFit":
+        return value in VERTICAL_FITS
+    if key == "cropX":
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 1
     return False
 
 

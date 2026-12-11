@@ -280,7 +280,8 @@ class Api:
         return {"ok": True, "settings": settings.load()}
 
     def set_settings(self, changes: dict) -> dict:
-        allowed = {k: v for k, v in (changes or {}).items() if k in ("cutMode", "audioFormat")}
+        allowed = {k: v for k, v in (changes or {}).items()
+                   if k in ("cutMode", "audioFormat", "aspect", "verticalFit", "cropX")}
         try:
             return {"ok": True, "settings": settings.update(**allowed)}
         except ValueError:
@@ -341,7 +342,8 @@ class Api:
     # ------------------------------------------------------------ potong
 
     def start_cut(self, params: dict) -> dict:
-        """params: {source, title, segments: [{name, start, end}], mode, audioFormat}.
+        """params: {source, title, segments: [{name, start, end}], mode, audioFormat,
+        vertical?: {fit: crop|blur, x: 0..1}}.
 
         Progress dikirim sebagai event
         {"type": "cut", "jobId", "status": progress|segment_done|done|cancelled|error, ...}.
@@ -358,6 +360,14 @@ class Api:
             segments = cutter.validate_segments(params.get("segments"))
         except cutter.CutError as e:
             return {"ok": False, "message": str(e)}
+        vertical = params.get("vertical")
+        if vertical:
+            try:
+                vertical = {"fit": vertical["fit"], "x": float(vertical.get("x", 0.5))}
+            except (KeyError, TypeError, ValueError):
+                vertical = None
+            if vertical is None or vertical["fit"] not in settings.VERTICAL_FITS or not 0 <= vertical["x"] <= 1:
+                return {"ok": False, "message": "Pengaturan format vertikal tidak valid."}
 
         with self._dl_lock:
             downloading = self._dl_job is not None and self._dl_job.running
@@ -374,7 +384,8 @@ class Api:
             job = cutter.CutJob(source, str(params.get("title") or ""), segments, out_dir, mode,
                                 audio_format, emit=lambda **d: self._events.emit("cut", **d),
                                 kind=local["kind"] if local else None,
-                                acodec=local["acodec"] if local else None)
+                                acodec=local["acodec"] if local else None,
+                                vertical=vertical or None)
             self._cut_job = job
         threading.Thread(target=job.run, name=f"cut-{job.id}", daemon=True).start()
         return {"ok": True, "jobId": job.id, "count": len(segments), "outputDir": str(out_dir)}

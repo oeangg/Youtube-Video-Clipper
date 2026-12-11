@@ -382,7 +382,7 @@ function updateBusyUI() {
   $("#cut-hint").hidden = !$("#cut-hint").textContent;
 
   $("#btn-choose-dir").disabled = cutting || !state.settings || pending.has("chooseDir");
-  for (const el of document.querySelectorAll('input[name="cut-mode"], input[name="audio-format"]')) {
+  for (const el of document.querySelectorAll('input[name="cut-mode"], input[name="audio-format"], input[name="aspect"], input[name="vertical-fit"]')) {
     el.disabled = cutting;
   }
 }
@@ -586,6 +586,9 @@ function applySettings(s) {
   dirInput.title = s.outputDir;
   requestAnimationFrame(() => { dirInput.scrollLeft = dirInput.scrollWidth; }); // tampilkan ujung path
   setRadio("cut-mode", s.cutMode);
+  setRadio("aspect", s.aspect);
+  setRadio("vertical-fit", s.verticalFit);
+  state.cropX = s.cropX;
   if (state.media?.kind !== "audio") setRadio("audio-format", s.audioFormat);
   updateOutputOptions();
   updateBusyUI();
@@ -600,16 +603,39 @@ async function loadSettings() {
   }
 }
 
-/** Tampilkan opsi yang relevan: format audio hanya untuk sumber audio; MP3 selalu encode. */
+/** Format vertikal 9:16 aktif untuk sumber video yang sedang dibuka? */
+function isVertical() {
+  return !!state.media && state.media.kind !== "audio" && getRadio("aspect") === "vertical";
+}
+
+/** Tampilkan opsi yang relevan: format audio hanya untuk sumber audio; MP3 & vertikal selalu encode. */
 function updateOutputOptions() {
   const isAudio = state.media?.kind === "audio";
   const fmt = getRadio("audio-format");
   const mode = getRadio("cut-mode");
+  const vertical = isVertical();
+  const fit = getRadio("vertical-fit");
   $("#audio-format-field").hidden = !isAudio;
+  $("#aspect-field").hidden = !state.media || isAudio;
+  $("#vertical-fit").hidden = !vertical;
+  $("#aspect-hint").textContent = !vertical ? ""
+    : fit === "crop" ? "Seret bingkai putih di player untuk memilih bagian yang diambil."
+      : "Video utuh di tengah; bagian atas & bawah diisi versi blur.";
+  $("#aspect-hint").hidden = !vertical;
+  window.Editor?.setCropOverlay({
+    mode: vertical ? fit : null,
+    x: state.cropX ?? 0.5,
+    onChange: (x, final) => {
+      state.cropX = x;
+      if (final) saveSetting({ cropX: x });
+    },
+  });
   const modeBox = document.querySelector("#cut-mode-field .segmented");
-  modeBox.classList.toggle("disabled", isAudio && fmt === "mp3");
+  modeBox.classList.toggle("disabled", (isAudio && fmt === "mp3") || vertical);
   let hint;
-  if (isAudio && fmt === "mp3") {
+  if (vertical) {
+    hint = "Vertikal selalu di-encode ulang ke 1080×1920 (H.264), jadi potongannya akurat.";
+  } else if (isAudio && fmt === "mp3") {
     hint = "MP3 selalu di-encode ulang (192 kbps), jadi potongannya akurat.";
   } else if (isAudio) {
     hint = mode === "fast"
@@ -637,6 +663,12 @@ for (const el of document.querySelectorAll('input[name="cut-mode"]')) {
 }
 for (const el of document.querySelectorAll('input[name="audio-format"]')) {
   el.addEventListener("change", () => { updateOutputOptions(); saveSetting({ audioFormat: el.value }); });
+}
+for (const el of document.querySelectorAll('input[name="aspect"]')) {
+  el.addEventListener("change", () => { updateOutputOptions(); saveSetting({ aspect: el.value }); });
+}
+for (const el of document.querySelectorAll('input[name="vertical-fit"]')) {
+  el.addEventListener("change", () => { updateOutputOptions(); saveSetting({ verticalFit: el.value }); });
 }
 
 $("#btn-choose-dir").addEventListener("click", () => guarded("chooseDir", async () => {
@@ -744,6 +776,7 @@ async function startCut() {
     segments,
     mode: getRadio("cut-mode"),
     audioFormat: state.media.kind === "audio" ? getRadio("audio-format") : "m4a",
+    vertical: isVertical() ? { fit: getRadio("vertical-fit"), x: state.cropX ?? 0.5 } : null,
   };
   try {
     const res = await window.pywebview.api.start_cut(params);
@@ -759,7 +792,9 @@ async function startCut() {
     renderCutResults([], `Hasil (0/${res.count})`);
     $("#cut-results").hidden = false;
     setProgress({ text: `Memotong 1/${res.count}…`, overall: 0, sub: "" });
-    log(`Mulai memotong ${res.count} segmen (${params.mode === "fast" ? "Cepat" : "Akurat"}) ke ${res.outputDir}`);
+    const modeLabel = params.vertical ? `Vertikal 9:16, ${params.vertical.fit === "crop" ? "crop" : "blur"}`
+      : params.mode === "fast" ? "Cepat" : "Akurat";
+    log(`Mulai memotong ${res.count} segmen (${modeLabel}) ke ${res.outputDir}`);
     updateBusyUI();
   } catch (err) {
     showToast(`Gagal memulai: ${err}`, "err");

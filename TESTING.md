@@ -25,6 +25,7 @@ node --test tests\js\logic.test.cjs       :: test JS saja (butuh Node.js)
 | `test_media_server.py` | HTTP Range (206/416/HEAD), token acak, tolak file di luar cache |
 | `test_cutter.py` | Sanitasi nama file, penomoran `(1)`, command ffmpeg, progress, potong sungguhan (akurat/cepat/m4a/mp3), error per segmen, cancel |
 | `test_api_cut.py` | Validasi `start_cut`, settings, `open_folder` tidak pernah menjalankan file |
+| `test_vertical.py` | Format vertikal 9:16: filter crop/blur, validasi setting & API, encode sungguhan dari sumber lebar & tegak → 1080×1920 |
 | `test_projects.py` | Simpan/pulihkan segmen per video: roundtrip, key tidak valid (path traversal) ditolak, segmen rusak dibuang, file rusak diabaikan |
 | `test_localmedia.py` | **Buka File…**: parsing ffprobe, file yang tidak dipilih lewat dialog ditolak, kontainer output (mkv/webm/mov), audio non-AAC di-encode, potong MKV & MP3 sungguhan, bersihkan cache tidak menutup file lokal |
 | `test_polish.py` | Registry proses & `kill_all`, kill anak-cucu proses, pesan error baru, batas panjang path, bersihkan cache, Tentang, log error UI |
@@ -182,6 +183,17 @@ Kolom "Hasil yang diharapkan" adalah patokan lulus. Centang kalau sesuai; catat 
 | F16 | **Gagal:** pilih folder read-only (mis. `C:\Windows`) | "Folder output tidak bisa ditulis… Pilih folder lain." |
 | F17 | **Gagal:** folder output dengan path sangat panjang | Nama file dipendekkan otomatis, atau pesan "Path folder output terlalu panjang…" |
 | F18 | **Gagal:** hapus/rename folder output saat app terbuka lalu potong | Folder dibuat ulang otomatis, atau pesan jelas kalau tidak bisa |
+
+### F1. Format vertikal 9:16
+
+| # | Langkah | Hasil yang diharapkan |
+|---|---|---|
+| V1 | Buka video, Format video → **Vertikal 9:16**, **Crop** | Bingkai putih 9:16 muncul di player, luar bingkai gelap; Mode potong dikunci (selalu encode ulang) |
+| V2 | Seret bingkai ke kiri/kanan, tutup & buka app | Posisi bingkai diingat |
+| V3 | Potong 1 segmen | Hasil `<judul> - <segmen> 9x16.mp4`, 1080×1920, isinya bagian yang ada di bingkai |
+| V4 | Pilih **Utuh + latar blur** → potong | Video utuh di tengah, atas-bawah blur; label "9:16 · video utuh + latar blur" di player |
+| V5 | Buka video yang sudah vertikal (dari HP) → Crop | Bingkai menutupi seluruh video (tidak bisa digeser); hasil 1080×1920 |
+| V6 | Sumber audio saja | Pilihan Format video tidak muncul |
 
 ### F2. Buka file lokal (tanpa download)
 

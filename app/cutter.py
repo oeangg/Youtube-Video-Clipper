@@ -5,6 +5,8 @@ Mode:
               Kontainer output mengikuti sumber (mp4/mov/mkv/webm; lainnya jadi mkv).
 - "accurate" : re-encode libx264 CRF 18 preset veryfast + AAC 192k ke mp4. Frame-accurate.
 Audio saja: m4a (copy kalau sumbernya AAC, selain itu encode AAC) atau mp3 (selalu encode libmp3lame 192k).
+Vertikal 9:16 (Shorts/Reels/TikTok): selalu re-encode ke 1080x1920, "crop" (posisi horizontal
+bisa diatur) atau "blur" (video utuh di tengah, latar = video yang di-blur).
 Sumber bisa file cache (hasil download) atau file lokal yang dipilih user.
 """
 
@@ -56,10 +58,11 @@ def sanitize_filename(name: str, max_len: int = 120, fallback: str = "klip") -> 
     return s
 
 
-def output_stem(title: str, segment_name: str) -> str:
+def output_stem(title: str, segment_name: str, suffix: str = "") -> str:
     seg = sanitize_filename(segment_name, MAX_SEGMENT_NAME)
     t = sanitize_filename(title or "", MAX_TITLE, fallback="")
-    return f"{t} - {seg}" if t else seg
+    stem = f"{t} - {seg}" if t else seg
+    return f"{stem} {suffix}" if suffix else stem
 
 
 MAX_PATH_WINDOWS = 240  # di bawah MAX_PATH (260) supaya aman untuk ffmpeg & Explorer
@@ -95,9 +98,34 @@ _COPY_CONTAINERS = {".mp4": "mp4", ".m4v": "mp4", ".mov": "mov", ".mkv": "mkv", 
 _MOV_FAMILY = {".mp4", ".m4v", ".mov", ".m4a"}
 
 
-def output_ext(kind: str, audio_format: str, mode: str = "accurate", source_suffix: str = ".mp4") -> str:
+VERTICAL_W, VERTICAL_H = 1080, 1920
+
+
+def vertical_filter(fit: str, x: float) -> str:
+    """Filtergraph ffmpeg: [0:v] -> [v] berukuran 1080x1920."""
+    W, H = VERTICAL_W, VERTICAL_H
+    if fit == "blur":
+        # Latar di-blur pada resolusi kecil (jauh lebih cepat), lalu diperbesar lagi.
+        return (f"[0:v]split=2[bg][fg];"
+                f"[bg]scale={W // 4}:{H // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{H // 4},"
+                f"boxblur=10:2,scale={W}:{H}[bgb];"
+                f"[fg]scale={W}:{H}:force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2[fgs];"
+                f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2,setsar=1,format=yuv420p[v]")
+    x = min(1.0, max(0.0, float(x)))
+    # Sumber lebih lebar dari 9:16: ambil potongan selebar ih*9/16 di posisi x.
+    # Sumber lebih sempit (sudah vertikal): ambil penuh lebarnya, potong atas-bawah di tengah.
+    w = r"trunc(if(gt(iw/ih\,9/16)\,ih*9/16\,iw)/2)*2"
+    h = r"trunc(if(gt(iw/ih\,9/16)\,ih\,iw*16/9)/2)*2"
+    return (f"[0:v]crop=w={w}:h={h}:x=(iw-ow)*{x:.4f}:y=(ih-oh)/2,"
+            f"scale={W}:{H},setsar=1,format=yuv420p[v]")
+
+
+def output_ext(kind: str, audio_format: str, mode: str = "accurate", source_suffix: str = ".mp4",
+               vertical: dict | None = None) -> str:
     if kind != "video":
         return audio_format
+    if vertical:
+        return "mp4"
     if mode == "fast":
         # Stream copy: pakai kontainer sumber; mkv menerima hampir semua codec.
         return _COPY_CONTAINERS.get(source_suffix.lower(), "mkv")
@@ -107,13 +135,20 @@ def output_ext(kind: str, audio_format: str, mode: str = "accurate", source_suff
 # ---------------------------------------------------------------- ffmpeg
 
 def build_command(ffmpeg: Path | str, src: Path, out: Path, start: float, end: float,
-                  kind: str, mode: str, audio_format: str = "m4a", audio_copy: bool = True) -> list[str]:
-    """audio_copy=False: audio sumber bukan AAC, jadi m4a harus di-encode walau mode cepat."""
+                  kind: str, mode: str, audio_format: str = "m4a", audio_copy: bool = True,
+                  vertical: dict | None = None) -> list[str]:
+    """audio_copy=False: audio sumber bukan AAC, jadi m4a harus di-encode walau mode cepat.
+    vertical={"fit": "crop"|"blur", "x": 0..1}: output 9:16 (selalu re-encode)."""
     faststart = ["-movflags", "+faststart"] if Path(out).suffix.lower() in _MOV_FAMILY else []
     cmd = [str(ffmpeg), "-hide_banner", "-nostdin", "-n", "-loglevel", "error",
            "-nostats", "-progress", "pipe:1",
            "-ss", f"{start:.3f}", "-i", str(src), "-t", f"{end - start:.3f}"]
-    if kind == "video":
+    if kind == "video" and vertical:
+        cmd += ["-filter_complex", vertical_filter(vertical.get("fit", "crop"), vertical.get("x", 0.5)),
+                "-map", "[v]", "-map", "0:a:0?",
+                "-c:v", "libx264", "-crf", "20", "-preset", "veryfast",
+                "-c:a", "aac", "-b:a", "192k", *faststart]
+    elif kind == "video":
         cmd += ["-map", "0:v:0?", "-map", "0:a:0?"]
         if mode == "fast":
             cmd += ["-c", "copy", "-avoid_negative_ts", "make_zero"]
@@ -204,13 +239,14 @@ class CutJob:
 
     def __init__(self, source: Path, title: str, segments: list[dict], output_dir: Path,
                  mode: str, audio_format: str, emit: EmitFn, kind: str | None = None,
-                 acodec: str | None = None):
+                 acodec: str | None = None, vertical: dict | None = None):
         """kind/acodec: dari ffprobe untuk file lokal; untuk file cache ditebak dari ekstensi."""
         self.id = uuid.uuid4().hex[:10]
         self.source = source
         self.kind = kind or KIND_BY_SUFFIX.get(source.suffix.lower(), "video")
         # File cache selalu AAC; file lokal hanya di-copy ke m4a kalau audionya memang AAC.
         self.audio_copy = acodec is None or acodec == "aac"
+        self.vertical = vertical if self.kind == "video" else None
         self.title = title
         self.segments = segments
         self.output_dir = output_dir
@@ -249,14 +285,15 @@ class CutJob:
             total = sum(durations) or 1.0
             done_dur = 0.0
             taken: set[str] = set()
-            ext = output_ext(self.kind, self.audio_format, self.mode, self.source.suffix)
-            log.info("Potong mulai [%s] %d segmen, mode=%s, kind=%s, ext=%s -> %s",
-                     self.id, len(self.segments), self.mode, self.kind, ext, self.output_dir)
+            ext = output_ext(self.kind, self.audio_format, self.mode, self.source.suffix, self.vertical)
+            suffix = "9x16" if self.vertical else ""
+            log.info("Potong mulai [%s] %d segmen, mode=%s, kind=%s, ext=%s, vertikal=%s -> %s",
+                     self.id, len(self.segments), self.mode, self.kind, ext, self.vertical, self.output_dir)
 
             for i, seg in enumerate(self.segments):
                 if self._cancelled.is_set():
                     break
-                stem = fit_stem(self.output_dir, output_stem(self.title, seg["name"]), ext)
+                stem = fit_stem(self.output_dir, output_stem(self.title, seg["name"], suffix), ext)
                 out = unique_path(self.output_dir, stem, ext, taken)
                 self._emit(status="progress", index=i, segmentName=seg["name"], segmentPercent=0,
                            overall=round(done_dur / total * 100, 1), speed=None)
@@ -286,7 +323,7 @@ class CutJob:
                  done_before: float, total: float) -> dict:
         dur = seg["end"] - seg["start"]
         cmd = build_command(ffmpeg, self.source, out, seg["start"], seg["end"],
-                            self.kind, self.mode, self.audio_format, self.audio_copy)
+                            self.kind, self.mode, self.audio_format, self.audio_copy, self.vertical)
         log.info("[%s] segmen %d '%s' %.3f-%.3f -> %s", self.id, index + 1, seg["name"],
                  seg["start"], seg["end"], out.name)
         log.debug("cmd: %s", cmd)

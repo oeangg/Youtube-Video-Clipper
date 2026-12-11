@@ -217,6 +217,21 @@ select.input { padding-right: 28px; }
   background: #0b0d11;
 }
 .player-empty.hidden { display: none; }
+/* Bingkai crop 9:16 di atas player (format vertikal). */
+.crop-overlay { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+.crop-box {
+  position: absolute; pointer-events: auto; cursor: grab; touch-action: none;
+  border: 2px solid #fff; border-radius: 2px;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, .58);
+}
+.crop-box.dragging { cursor: grabbing; }
+.crop-box span, .crop-badge {
+  background: rgba(0, 0, 0, .72); color: #fff; font-size: 11px; font-weight: 600;
+  padding: 2px 7px; border-radius: 4px; white-space: nowrap;
+}
+.crop-box span { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); }
+.crop-badge { position: absolute; top: 8px; right: 8px; z-index: 2; pointer-events: none; }
+.crop-badge[hidden], .crop-overlay[hidden] { display: none; }
 .player-empty.no-preview { padding: 24px; text-align: center; line-height: 1.6; background: rgba(11, 13, 17, 0.82); }
 .player-empty.no-preview b { color: var(--text); }
 .timeline.no-preview ~ .segments .seg-preview { visibility: hidden; }
@@ -493,6 +508,9 @@ kbd {
 .field[hidden] { display: none; }
 .hint.center { text-align: center; margin-top: 8px; }
 .segmented.disabled { opacity: .45; pointer-events: none; }
+.segmented.sub { margin-top: 6px; }
+.segmented.sub span { padding: 5px 0; font-size: 12px; }
+.segmented[hidden] { display: none; }
 #output-dir { font-family: var(--mono); font-size: 12px; }
 
 .cut-results {
