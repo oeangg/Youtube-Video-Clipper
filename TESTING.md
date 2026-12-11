@@ -247,6 +247,10 @@ preview (mis. `.avi` lama, `.wmv`, atau video HEVC/H.265).
 | L9 | Saat download/potong berjalan | Tombol **Buka File…** mati |
 | L10 | Buka file lokal → **Bersihkan cache** | File lokal tetap terbuka dan bisa diputar |
 | L11 | Buka file A, buat segmen, buka file B, lalu buka A lagi | Segmen file A masih ada |
+| L12 | **Seret** file video dari Explorer ke jendela | Overlay "Lepaskan untuk membuka file…"; setelah dilepas file terbuka sama seperti lewat **Buka File…** |
+| L13 | Seret 2 file sekaligus | File pertama dibuka + toast "Hanya file pertama yang dibuka." |
+| L14 | Seret file saat download/potong berjalan | Pesan "… Tunggu selesai dulu"; file tidak dibuka |
+| L15 | Seret lalu batalkan (keluar jendela / Esc) | Overlay hilang |
 
 ### G. Bantuan, cache, log
 

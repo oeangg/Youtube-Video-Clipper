@@ -599,6 +599,17 @@ body.modal-open { overflow: hidden; }
 .btn-danger-solid { background: var(--danger); border-color: var(--danger); color: #fff; }
 .btn-danger-solid:hover:not(:disabled) { background: #f0595e; }
 
+/* ---------- Drag & drop file ---------- */
+.drop-overlay {
+  position: fixed; inset: 0; z-index: 80; display: grid; place-items: center;
+  background: rgba(10, 12, 16, .72); pointer-events: none;
+}
+.drop-overlay[hidden] { display: none; }
+.drop-box {
+  padding: 40px 56px; border: 2px dashed var(--accent); border-radius: 16px;
+  background: rgba(255, 77, 94, .08); color: var(--text); font-size: 16px; font-weight: 600;
+}
+
 /* ---------- Dialog impor timestamp ---------- */
 .modal.wide { width: min(700px, calc(100vw - 40px)); }
 .import-text {

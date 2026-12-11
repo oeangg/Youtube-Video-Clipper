@@ -525,13 +525,18 @@ $("#btn-download").addEventListener("click", () => guarded("download", startDown
 
 async function openLocalFile() {
   if (state.dlJobId || state.cutJobId) return;
-  const res = await window.pywebview.api.open_local_file();
+  applyLocalFile(await window.pywebview.api.open_local_file());
+}
+
+/** Hasil open_local_file / drag & drop -> buka di editor. */
+function applyLocalFile(res) {
   if (!res.ok) {
     showToast(res.message, "err");
     log(res.message, "err");
     return;
   }
   if (res.cancelled) return;
+  if (res.note) showToast(res.note);
   const f = res.file;
   state.media = {
     path: f.path,
@@ -565,6 +570,36 @@ async function openLocalFile() {
 }
 
 $("#btn-open-file").addEventListener("click", () => guarded("openLocal", openLocalFile));
+
+// Drag & drop: JS hanya menampilkan overlay & mencegah WebView membuka file sebagai halaman;
+// path & pemrosesan ada di Python (Api._on_drop), hasilnya datang sebagai event "localfile".
+let dragDepth = 0;
+const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
+window.addEventListener("dragenter", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth++;
+  $("#drop-overlay").hidden = false;
+});
+window.addEventListener("dragover", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = state.dlJobId || state.cutJobId ? "none" : "copy";
+});
+window.addEventListener("dragleave", () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) $("#drop-overlay").hidden = true;
+});
+window.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  $("#drop-overlay").hidden = true;
+  if (hasFiles(e)) log("Membaca file yang di-drop…");
+});
+eventHandlers.localfile = (ev) => {
+  $("#drop-overlay").hidden = true;
+  applyLocalFile(ev);
+};
 $("#btn-cancel").addEventListener("click", () => guarded("cancel", cancelActive));
 
 // ---------- Output & potong ----------

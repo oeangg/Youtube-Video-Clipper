@@ -268,3 +268,51 @@ def test_cut_local_mp3_to_m4a_and_mp3(local_samples, tmp_path, use_bin):
         assert res["ok"] and res["file"] == f"Podcast - Bagian.{fmt}"
         d, codecs = ffprobe_summary(res["path"])
         assert abs(d - 3) < 0.15 and codecs == [codec]
+
+
+# ------------------------------------------------------------ drag & drop
+
+def drop_event(*paths, names=None):
+    files = [{"name": Path(p).name, "pywebviewFullPath": str(p)} for p in paths]
+    files += [{"name": n} for n in (names or [])]  # file tanpa path (mis. dari browser lain)
+    return {"type": "drop", "dataTransfer": {"files": files}}
+
+
+@pytest.fixture
+def emitted(api, monkeypatch):
+    out = []
+    monkeypatch.setattr(api._events, "emit", lambda type_, **d: out.append((type_, d)))
+    return out
+
+
+def test_drop_opens_first_file(api, local_file, emitted, tmp_path):
+    other = tmp_path / "kedua.mp4"
+    other.write_bytes(b"x")
+    api._on_drop(drop_event(local_file, other))
+    [(kind, data)] = emitted
+    assert kind == "localfile" and data["ok"] and data["dropped"]
+    assert data["file"]["path"] == str(local_file.resolve()) and data["note"] == "Hanya file pertama yang dibuka."
+    assert api.get_media_url(str(local_file))["ok"]  # sekarang boleh dipakai sebagai sumber
+
+
+def test_drop_without_path(api, emitted):
+    api._on_drop(drop_event(names=["dari-browser.mp4"]))
+    api._on_drop({})
+    assert all(k == "localfile" and not d["ok"] and "Buka File" in d["message"] for k, d in emitted)
+
+
+def test_drop_while_busy(api, local_file, emitted, monkeypatch):
+    monkeypatch.setattr(api, "_busy_message", lambda: "Download sedang berjalan.")
+    api._on_drop(drop_event(local_file))
+    [(_, data)] = emitted
+    assert not data["ok"] and data["message"].startswith("Download sedang berjalan.")
+    assert api._local_files == {}
+
+
+def test_drop_bad_file(api, tmp_path, emitted, monkeypatch):
+    def bad(p):
+        raise localmedia.LocalMediaError("File ini tidak dikenali sebagai video/audio, atau filenya rusak.")
+    monkeypatch.setattr(localmedia, "probe", bad)
+    api._on_drop(drop_event(tmp_path / "catatan.txt"))
+    [(_, data)] = emitted
+    assert not data["ok"] and "tidak dikenali" in data["message"]

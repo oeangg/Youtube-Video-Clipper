@@ -54,6 +54,21 @@ class Api:
     def _attach_window(self, window) -> None:
         self._window = window
         self._events.attach(window)
+        self._drop_registered = False
+        window.events.loaded += self._register_drop
+
+    def _register_drop(self) -> None:
+        """Drag & drop file ke jendela. Path lengkap hanya tersedia lewat event DOM pywebview
+        (JS tidak boleh tahu path file), jadi drop ditangani di Python."""
+        if self._drop_registered or self._window is None:
+            return
+        try:
+            from webview.dom import DOMEventHandler
+            self._window.dom.document.events.drop += DOMEventHandler(
+                self._on_drop, prevent_default=True)
+            self._drop_registered = True
+        except Exception:  # noqa: BLE001
+            log.exception("Drag & drop tidak bisa diaktifkan")
 
     # ------------------------------------------------------------ umum
 
@@ -221,6 +236,23 @@ class Api:
             return {"ok": True, "cancelled": True}
         chosen = picked[0] if isinstance(picked, (list, tuple)) else picked
         return self._register_local_file(chosen)
+
+    def _on_drop(self, event: dict) -> None:
+        files = ((event or {}).get("dataTransfer") or {}).get("files") or []
+        paths = [f["pywebviewFullPath"] for f in files if isinstance(f, dict) and f.get("pywebviewFullPath")]
+        if not paths:
+            self._events.emit("localfile", ok=False, dropped=True,
+                              message="File tidak bisa dibuka lewat drag & drop. Pakai tombol Buka File….")
+            return
+        busy = self._busy_message()
+        if busy:
+            self._events.emit("localfile", ok=False, dropped=True,
+                              message=f"{busy} Tunggu selesai dulu sebelum membuka file lain.")
+            return
+        res = self._register_local_file(paths[0])
+        if len(paths) > 1 and res.get("ok"):
+            res["note"] = "Hanya file pertama yang dibuka."
+        self._events.emit("localfile", dropped=True, **res)
 
     def _register_local_file(self, path) -> dict:
         try:
