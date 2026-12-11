@@ -19,6 +19,7 @@ Aplikasi desktop untuk download video YouTube dan memotongnya jadi beberapa klip
 9. Segmen disimpan otomatis per video/file (`projects/<key>.json` di app data) dan dipulihkan saat dibuka lagi
 10. Format vertikal 9:16 (Shorts/Reels/TikTok): crop (posisi diatur dengan menyeret bingkai di player) atau video utuh + latar blur; selalu re-encode 1080x1920
 11. Gabung semua segmen jadi satu file (urut waktu; tiap segmen dipotong ke file sementara lalu disambung dengan concat demuxer tanpa encode ulang)
+12. Impor segmen dari daftar timestamp (teks) atau chapter YouTube (`ui/lib/timestamps.js`)
 
 ## Aturan arsitektur
 - Struktur: `app/` (Python backend), `ui/` (frontend), `bin/` (binary, tidak di-commit), `scripts/`, `tests/`

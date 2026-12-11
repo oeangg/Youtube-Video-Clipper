@@ -172,3 +172,17 @@ def test_format_duration():
 ])
 def test_friendly_ytdlp_error(stderr, expected):
     assert expected in errors.friendly_ytdlp_error(stderr)
+
+
+def test_parse_chapters():
+    data = {"chapters": [
+        {"start_time": 0, "end_time": 159.5, "title": "Kickoff"},
+        {"start_time": 159.5, "end_time": 600, "title": None},
+        {"start_time": 600, "end_time": 600},          # panjang nol: dibuang
+        {"start_time": "x", "end_time": 700},          # rusak: dibuang
+    ]}
+    assert youtube.parse_chapters(data) == [
+        {"start": 0.0, "end": 159.5, "title": "Kickoff"},
+        {"start": 159.5, "end": 600.0, "title": ""},
+    ]
+    assert youtube.parse_chapters({}) == [] and youtube.parse_chapters({"chapters": None}) == []

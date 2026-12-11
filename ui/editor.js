@@ -166,7 +166,7 @@
   });
 
   function setControlsEnabled(on) {
-    for (const id of ["#btn-back", "#btn-fwd", "#btn-set-start", "#btn-set-end", "#btn-add-segment"]) {
+    for (const id of ["#btn-back", "#btn-fwd", "#btn-set-start", "#btn-set-end", "#btn-add-segment", "#btn-import"]) {
       $(id).disabled = !on;
     }
     for (const id of ["#btn-play", "#playback-rate", "#btn-mute"]) {
@@ -883,6 +883,24 @@
     loadMedia,
     unload,
     setCropOverlay,
+    /** Tambah banyak segmen sekaligus ([{start, end, name|null}]); return jumlah yang berhasil. */
+    addSegments(list) {
+      if (!ed.store) return 0;
+      let added = 0;
+      let last = null;
+      for (const s of list) {
+        const res = ed.store.add({ start: s.start, end: s.end, name: s.name ?? undefined });
+        if (res.ok) {
+          added++;
+          last = res.segment;
+        }
+      }
+      if (last) ed.selectedId = last.id;
+      renderAll();
+      return added;
+    },
+    get ready() { return ed.ready; },
+    get videoId() { return ed.videoId; },
     /** Segmen video yang sedang dibuka (salinan). */
     segments: () => (ed.store ? ed.store.list() : []),
     get duration() { return ed.duration; },

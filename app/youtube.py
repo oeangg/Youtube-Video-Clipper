@@ -190,6 +190,19 @@ def build_qualities(data: dict) -> tuple[list[dict], int | None]:
     return qualities, max_res
 
 
+def parse_chapters(data: dict) -> list[dict]:
+    """Chapter video (dari deskripsi/creator) -> [{start, end, title}] yang valid."""
+    out = []
+    for c in data.get("chapters") or []:
+        try:
+            start, end = float(c["start_time"]), float(c["end_time"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if 0 <= start < end:
+            out.append({"start": round(start, 3), "end": round(end, 3), "title": str(c.get("title") or "")[:200]})
+    return out
+
+
 def parse_info(data: dict) -> dict:
     """Ubah JSON `yt-dlp -J` jadi data ringkas untuk UI. Raise InfoError kalau tidak bisa dipakai."""
     if data.get("_type") == "playlist":
@@ -219,6 +232,7 @@ def parse_info(data: dict) -> dict:
         "maxHeight": max_res,
         "qualities": qualities,
         "defaultQuality": default,
+        "chapters": parse_chapters(data),
     }
 
 

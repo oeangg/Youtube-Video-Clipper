@@ -81,6 +81,7 @@
           <div class="card-header">
             <h2>Timeline &amp; Segmen <span class="muted count" id="segments-summary"></span></h2>
             <div class="actions">
+              <button class="btn btn-sm" id="btn-import" disabled title="Buat segmen dari daftar timestamp (teks) atau chapter YouTube">Impor…</button>
               <button class="btn btn-sm" id="btn-set-start" disabled title="Set start segmen terpilih ke posisi playhead (I)">Set Start <kbd>I</kbd></button>
               <button class="btn btn-sm" id="btn-set-end" disabled title="Set end segmen terpilih ke posisi playhead (O)">Set End <kbd>O</kbd></button>
               <button class="btn btn-sm btn-primary" id="btn-add-segment" disabled title="Tambah segmen baru mulai dari playhead">+ Segmen</button>
@@ -246,6 +247,7 @@
 
   <script src="lib/timeutil.js"></script>
   <script src="lib/segments.js"></script>
+  <script src="lib/timestamps.js"></script>
   <script src="app.js"></script>
   <script src="editor.js"></script>
 </body>

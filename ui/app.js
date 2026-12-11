@@ -834,8 +834,9 @@ $("#url-input").addEventListener("paste", (e) => {
 let modalResolve = null;
 
 /** Tampilkan dialog. body: array string/Node. actions: [{label, value, kind}]. Resolve dengan value (Esc = null). */
-function openModal({ title, body, actions }) {
+function openModal({ title, body, actions, wide = false }) {
   closeModal(null);
+  document.querySelector("#modal .modal").classList.toggle("wide", wide);
   $("#modal-title").textContent = title;
   const bodyEl = $("#modal-body");
   bodyEl.replaceChildren(...body.map((b) => {
@@ -877,6 +878,99 @@ document.addEventListener("keydown", (e) => {
     closeModal(null);
   }
 });
+
+// ---------- Impor timestamp ----------
+
+state.importText = "";
+state.importOpts = { mode: "chapter", before: 10, after: 5 };
+
+function el(tag, props = {}, children = []) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+async function openImportDialog() {
+  if (!window.Editor?.ready) return;
+  const duration = window.Editor.duration;
+  const chapters = state.info && state.info.id === window.Editor.videoId ? state.info.chapters || [] : [];
+  const opts = { ...state.importOpts };
+
+  const text = el("textarea", {
+    className: "input import-text",
+    spellcheck: false,
+    value: state.importText,
+    placeholder: "0:00 Kickoff\n02:39 Gol Menalo\n12:05-12:30 Kartu merah",
+  });
+  const radio = (value, label) => {
+    const input = el("input", { type: "radio", name: "import-mode", value, checked: opts.mode === value });
+    input.addEventListener("change", () => { opts.mode = value; refresh(); });
+    return el("label", {}, [input, label]);
+  };
+  const num = (key) => {
+    const input = el("input", { type: "number", className: "input input-sm", min: 0, max: 600, step: 1, value: opts[key] });
+    input.addEventListener("input", () => { opts[key] = Math.max(0, Number(input.value) || 0); refresh(); });
+    return input;
+  };
+  const beforeInput = num("before");
+  const afterInput = num("after");
+  const modeRow = el("div", { className: "import-row" }, [
+    el("span", { className: "muted" }, ["Satu timestamp jadi:"]),
+    radio("chapter", "sampai timestamp berikutnya"),
+    radio("around", "momen,"), beforeInput, "dtk sebelum –", afterInput, "dtk sesudah",
+  ]);
+  const preview = el("div", { className: "import-preview" });
+  const body = [
+    "Tempel daftar timestamp, satu per baris (mis. dari komentar/deskripsi YouTube). "
+      + "Rentang seperti 12:05-12:30 dipakai apa adanya.",
+    text, modeRow,
+  ];
+  if (chapters.length) {
+    const btn = el("button", { className: "btn btn-sm", type: "button", textContent: `Isi dari chapter YouTube (${chapters.length})` });
+    btn.addEventListener("click", () => { text.value = window.Timestamps.chaptersToText(chapters); refresh(); text.focus(); });
+    body.push(el("div", { className: "import-row" }, [btn]));
+  }
+  body.push(preview);
+
+  const compute = () => window.Timestamps.parseTimestamps(text.value, { ...opts, duration });
+  function refresh() {
+    beforeInput.disabled = afterInput.disabled = opts.mode !== "around";
+    const r = compute();
+    preview.className = "import-preview" + (r.segments.length ? " ok" : "");
+    preview.replaceChildren(r.segments.length
+      ? `${r.segments.length} segmen akan ditambahkan.`
+      : text.value.trim() ? "Belum ada timestamp yang dikenali (contoh: 02:39 atau 1:02:03)." : "");
+    for (const e of r.errors.slice(0, 5)) {
+      preview.append(el("span", { className: "err", textContent: `Baris ${e.line} dilewati: ${e.message}` }));
+    }
+    if (r.errors.length > 5) preview.append(el("span", { className: "err", textContent: `…dan ${r.errors.length - 5} baris lain.` }));
+  }
+  text.addEventListener("input", refresh);
+  refresh();
+  setTimeout(() => text.focus(), 0);
+
+  const choice = await openModal({
+    title: "Impor timestamp",
+    body,
+    wide: true,
+    actions: [{ label: "Batal", value: null }, { label: "Tambahkan segmen", value: "add", kind: "primary" }],
+  });
+  state.importText = text.value;
+  state.importOpts = opts;
+  if (choice !== "add") return;
+  const r = compute();
+  if (!r.segments.length) {
+    showToast("Tidak ada timestamp yang bisa ditambahkan.", "err");
+    return;
+  }
+  const added = window.Editor.addSegments(r.segments);
+  const msg = `${added} segmen ditambahkan dari timestamp` + (r.errors.length ? ` (${r.errors.length} baris dilewati)` : "") + ".";
+  showToast(msg, added ? "ok" : "err");
+  log(msg, added ? "ok" : "err");
+  if (added === r.segments.length) state.importText = "";
+}
+
+$("#btn-import").addEventListener("click", () => guarded("import", openImportDialog));
 
 // ---------- Cache ----------
 

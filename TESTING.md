@@ -30,7 +30,8 @@ node --test tests\js\logic.test.cjs       :: test JS saja (butuh Node.js)
 | `test_projects.py` | Simpan/pulihkan segmen per video: roundtrip, key tidak valid (path traversal) ditolak, segmen rusak dibuang, file rusak diabaikan |
 | `test_localmedia.py` | **Buka File…**: parsing ffprobe, file yang tidak dipilih lewat dialog ditolak, kontainer output (mkv/webm/mov), audio non-AAC di-encode, potong MKV & MP3 sungguhan, bersihkan cache tidak menutup file lokal |
 | `test_polish.py` | Registry proses & `kill_all`, kill anak-cucu proses, pesan error baru, batas panjang path, bersihkan cache, Tentang, log error UI |
-| `test_js.py` → `tests/js/logic.test.cjs` | Format/parse waktu `hh:mm:ss.mmm`, validasi segmen, overlap, lane timeline, drag |
+| `test_js.py` → `tests/js/logic.test.cjs` | Format/parse waktu `hh:mm:ss.mmm`, validasi segmen, overlap, lane timeline, drag, restore/toJSON |
+| `test_js.py` → `tests/js/timestamps.test.cjs` | Parser impor timestamp: format baris, rentang, mode chapter/momen, error per baris, chapter YouTube |
 
 Catatan:
 - Test potong sungguhan butuh `bin\ffmpeg.exe` & `bin\ffprobe.exe`; kalau belum ada, test itu di-*skip* (bukan gagal).
@@ -151,6 +152,17 @@ Kolom "Hasil yang diharapkan" adalah patokan lulus. Centang kalau sesuai; catat 
 | T5 | Ambil info video | Kartu **Sumber YouTube** di kanan atas dengan pilihan kualitas 2×2 dan tombol Download |
 | T6 | Setelah download selesai | Kartu sumber terlipat jadi satu baris; **Ubah kualitas ▾** membukanya lagi |
 | T7 | Klik **Log aktivitas** di kartu Progress | Log terbuka/tertutup |
+
+### E4. Impor timestamp
+
+| # | Langkah | Hasil yang diharapkan |
+|---|---|---|
+| I1 | Buka video → **Impor…** → tempel `0:00 Intro` / `02:39 Gol` / `12:05-12:30 Kartu merah` | Preview "3 segmen akan ditambahkan." |
+| I2 | **Tambahkan segmen** (mode "sampai timestamp berikutnya") | Intro 0:00–2:39, Gol 2:39–12:05 (atau sampai akhir), Kartu merah persis 12:05–12:30 |
+| I3 | Mode **momen**, 10 dtk sebelum – 5 dtk sesudah | `02:39 Gol` jadi 2:29–2:44 |
+| I4 | Teks campur kalimat biasa, nomor, bullet, `[00:45]` | Hanya baris bertimestamp yang dipakai; nama bersih |
+| I5 | Timestamp yang lewat durasi | Ditampilkan "Baris N dilewati: …" |
+| I6 | Video YouTube yang punya chapter | Tombol **Isi dari chapter YouTube (N)** mengisi teks dengan rentang chapter |
 
 ### E3. Segmen tersimpan
 
