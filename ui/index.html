@@ -41,33 +41,8 @@
     </div>
 
     <main class="layout">
-      <!-- Kolom kiri: info video + player + timeline -->
+      <!-- Kolom kiri: editor (player + timeline + segmen), setinggi layar tanpa scroll halaman -->
       <section class="col-main">
-        <div class="card" id="card-info">
-          <div class="card-header"><h2>Info Video</h2></div>
-          <!-- state: empty | loading | error | loaded -->
-          <div class="video-info" id="video-info" data-state="empty">
-            <div class="thumb" id="info-thumb">
-              <img id="info-thumb-img" alt="" referrerpolicy="no-referrer" />
-              <span class="duration-badge" id="info-duration"></span>
-            </div>
-            <div class="meta">
-              <div class="title" id="info-title">Belum ada video</div>
-              <div class="sub" id="info-channel">Tempel link lalu klik <b>Ambil Info</b>.</div>
-              <div class="sub error-text" id="info-error"></div>
-              <div class="loading-row"><span class="spinner"></span> Mengambil info video…</div>
-            </div>
-          </div>
-
-          <div class="quality-section" id="quality-section" hidden>
-            <div class="quality-label">Pilih kualitas</div>
-            <div class="quality-options" id="quality-options" role="radiogroup"></div>
-            <div class="quality-actions">
-              <button class="btn btn-primary" id="btn-download" disabled>Download</button>
-            </div>
-          </div>
-        </div>
-
         <div class="card card-player" id="card-player">
           <div class="card-header">
             <h2>Player</h2>
@@ -75,7 +50,7 @@
           </div>
           <div class="player-wrap">
             <video id="player" preload="auto" playsinline></video>
-            <div class="player-empty" id="player-empty">Video akan muncul di sini setelah di-download atau dibuka lewat <b>Buka File…</b></div>
+            <div class="player-empty" id="player-empty"><div>Video akan muncul di sini setelah di-download atau dibuka lewat <b>Buka File…</b></div></div>
           </div>
           <div class="player-controls">
             <button class="icon-btn" id="btn-play" disabled title="Play / Pause (Spasi)"></button>
@@ -115,10 +90,9 @@
               <div class="tl-playhead" id="tl-playhead"><div class="tl-playhead-knob"></div></div>
             </div>
           </div>
-          <div class="tl-hint">
-            Klik/seret timeline untuk seek · seret tepi segmen untuk ubah start/end, seret badannya untuk geser ·
-            <kbd>Spasi</kbd> play/pause · <kbd>←</kbd>/<kbd>→</kbd> ±1 dtk · <kbd>Shift</kbd>+panah ±0,1 dtk ·
-            <kbd>I</kbd>/<kbd>O</kbd> set start/end · <kbd>Esc</kbd> batal pilih
+          <div class="tl-hint" title="Klik/seret timeline untuk seek · seret tepi segmen untuk ubah start/end, seret badannya untuk geser · Spasi play/pause · ←/→ ±1 dtk · Shift+panah ±0,1 dtk · I/O set start/end · Esc batal pilih">
+            Seret tepi segmen = ubah start/end · <kbd>Spasi</kbd> play · <kbd>←</kbd><kbd>→</kbd> ±1 dtk
+            (<kbd>Shift</kbd> ±0,1) · <kbd>I</kbd>/<kbd>O</kbd> start/end · <kbd>Esc</kbd> batal pilih
           </div>
 
           <div class="segment-warning" id="segment-warning" hidden></div>
@@ -135,8 +109,36 @@
         </div>
       </section>
 
-      <!-- Kolom kanan: output & progress -->
+      <!-- Kolom kanan: sumber -> output -> progress (scroll sendiri kalau tidak muat) -->
       <aside class="col-side">
+        <div class="card" id="card-info">
+          <div class="card-header">
+            <h2>Sumber YouTube</h2>
+            <button class="btn btn-sm btn-ghost" id="btn-info-toggle" hidden title="Tampilkan pilihan kualitas lagi">Ubah kualitas ▾</button>
+          </div>
+          <!-- state: empty | loading | error | loaded -->
+          <div class="video-info" id="video-info" data-state="empty">
+            <div class="thumb" id="info-thumb">
+              <img id="info-thumb-img" alt="" referrerpolicy="no-referrer" />
+              <span class="duration-badge" id="info-duration"></span>
+            </div>
+            <div class="meta">
+              <div class="title" id="info-title">Belum ada video</div>
+              <div class="sub" id="info-channel">Tempel link lalu klik <b>Ambil Info</b>.</div>
+              <div class="sub error-text" id="info-error"></div>
+              <div class="loading-row"><span class="spinner"></span> Mengambil info video…</div>
+            </div>
+          </div>
+
+          <div class="quality-section" id="quality-section" hidden>
+            <div class="quality-label">Pilih kualitas</div>
+            <div class="quality-options" id="quality-options" role="radiogroup"></div>
+            <div class="quality-actions">
+              <button class="btn btn-primary btn-block" id="btn-download" disabled>Download</button>
+            </div>
+          </div>
+        </div>
+
         <div class="card" id="card-output">
           <div class="card-header"><h2>Output</h2></div>
           <div class="field">
@@ -187,7 +189,10 @@
             <ul class="cut-results-list" id="cut-results-list"></ul>
           </div>
           <button class="btn btn-danger btn-block" id="btn-cancel" disabled>Batal</button>
-          <div class="log" id="log"></div>
+          <details class="log-box" id="log-box">
+            <summary>Log aktivitas</summary>
+            <div class="log" id="log"></div>
+          </details>
         </div>
       </aside>
     </main>

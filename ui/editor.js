@@ -99,9 +99,9 @@
     const empty = $("#player-empty");
     empty.classList.toggle("no-preview", on);
     empty.innerHTML = on
-      ? "Preview tidak tersedia: format/codec file ini tidak bisa diputar di aplikasi.<br />"
+      ? "<div>Preview tidak tersedia: format/codec file ini tidak bisa diputar di aplikasi.<br />"
         + "Segmen tetap bisa dibuat — klik timeline untuk memindah playhead, atau ketik waktu start/end.<br />"
-        + "Hasil potong tetap normal. Untuk potongan yang pas, pakai mode <b>Akurat</b>."
+        + "Hasil potong tetap normal. Untuk potongan yang pas, pakai mode <b>Akurat</b>.</div>"
       : EMPTY_HTML;
   }
 

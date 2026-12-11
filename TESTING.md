@@ -137,6 +137,18 @@ Kolom "Hasil yang diharapkan" adalah patokan lulus. Centang kalau sesuai; catat 
 | E16 | Esc saat mengedit kolom | Nilai kembali seperti semula |
 | E17 | Pindah dari 720p ke 1080p (video sama) | Segmen tetap ada |
 
+### E2. Tata letak (tanpa scroll halaman)
+
+| # | Langkah | Hasil yang diharapkan |
+|---|---|---|
+| T1 | Jendela ukuran default (1200×800), video terbuka, 4 segmen | Player, timeline, dan minimal 3 baris segmen terlihat tanpa scroll halaman |
+| T2 | Buat 10+ segmen | Hanya daftar segmen yang di-scroll; player & timeline tetap di tempat; judul kolom (Nama/Start/End) tetap terlihat |
+| T3 | Perkecil jendela ke ukuran minimum (960×640) | Semua tetap terlihat; hint pintasan disembunyikan; sidebar kanan bisa di-scroll sendiri |
+| T4 | Maksimalkan jendela | Player ikut membesar |
+| T5 | Ambil info video | Kartu **Sumber YouTube** di kanan atas dengan pilihan kualitas 2×2 dan tombol Download |
+| T6 | Setelah download selesai | Kartu sumber terlipat jadi satu baris; **Ubah kualitas ▾** membukanya lagi |
+| T7 | Klik **Log aktivitas** di kartu Progress | Log terbuka/tertutup |
+
 ### F. Output & potong
 
 | # | Langkah | Hasil yang diharapkan |

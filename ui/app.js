@@ -192,7 +192,16 @@ function formatBytes(n) {
 
 function setInfoState(s) {
   $("#video-info").dataset.state = s;
+  if (s !== "loaded") setInfoCompact(false);
 }
+
+/** Lipat kartu sumber jadi ringkasan setelah video siap, supaya sidebar tidak panjang. */
+function setInfoCompact(on) {
+  $("#card-info").classList.toggle("compact", on);
+  $("#btn-info-toggle").hidden = !on;
+}
+
+$("#btn-info-toggle").addEventListener("click", () => setInfoCompact(false));
 
 function setFetchBusy(busy) {
   const btn = $("#btn-fetch");
@@ -222,6 +231,7 @@ function renderInfo(info) {
   img.onerror = () => { img.style.display = "none"; };
   img.style.display = "";
   img.src = info.thumbnail || "";
+  setInfoCompact(false);
   renderQualities(info.qualities, info.defaultQuality);
   log(`Info: ${info.title} (${info.durationText}, maks ${info.maxHeight ?? "-"}p)`, "ok");
 }
@@ -411,6 +421,7 @@ function onDownloadDone(path, sizeBytes, cached) {
   $("#file-ready-path").textContent = path;
   $("#file-ready-path").title = path;
   $("#file-ready").hidden = false;
+  if (state.info && state.info.id === state.dlInfo?.id) setInfoCompact(true);
   log(`${cached ? "Pakai cache" : "Download selesai"}: ${path}`, "ok");
   refreshCacheInfo();
   window.Editor.loadMedia({
