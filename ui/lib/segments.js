@@ -145,6 +145,32 @@
       return { ok: true, segment: { ...seg } };
     }
 
+    /**
+     * Tambahkan segmen tersimpan ({name, start, end}); yang tidak valid untuk durasi ini dilewati
+     * (end yang lewat durasi dipotong). Penomoran "Klip N" berikutnya melanjutkan yang terbesar.
+     * Return jumlah segmen yang berhasil ditambahkan.
+     */
+    restore(saved) {
+      let added = 0;
+      for (const s of saved || []) {
+        if (!s || typeof s.start !== "number" || typeof s.end !== "number") continue;
+        const end = this.duration != null ? Math.min(s.end, this.duration) : s.end;
+        const res = this.add({ start: s.start, end, name: String(s.name ?? "") });
+        if (!res.ok) continue;
+        added++;
+        const m = /^Klip (\d+)$/.exec(res.segment.name);
+        if (m) this.nameCounter = Math.max(this.nameCounter, Number(m[1]));
+      }
+      return added;
+    }
+
+    /** Bentuk ringkas untuk disimpan: [{name, start, end}] urut start. */
+    toJSON() {
+      return [...this.items]
+        .sort((a, b) => a.start - b.start || a.id - b.id)
+        .map(({ name, start, end }) => ({ name, start, end }));
+    }
+
     remove(id) {
       const before = this.items.length;
       this.items = this.items.filter((x) => x.id !== id);

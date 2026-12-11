@@ -19,7 +19,7 @@ from pathlib import Path
 
 import webview
 
-from app import __version__, binaries, cutter, downloader, localmedia, logs, paths, settings, youtube
+from app import __version__, binaries, cutter, downloader, localmedia, logs, paths, projects, settings, youtube
 from app.media_server import MediaServer
 from app.events import EventEmitter
 
@@ -255,6 +255,24 @@ class Api:
         if info is None or not p.is_file():
             return None, None
         return p, info
+
+    # ------------------------------------------------------------ segmen tersimpan
+
+    def get_segments(self, key: str) -> dict:
+        """Segmen yang pernah disimpan untuk video/file ini (kosong kalau belum ada)."""
+        try:
+            return {"ok": True, "segments": projects.load(key)}
+        except projects.ProjectError as e:
+            return {"ok": False, "message": str(e)}
+
+    def save_segments(self, key: str, segments, title: str = "") -> dict:
+        try:
+            return {"ok": True, "count": projects.save(key, segments, title)}
+        except projects.ProjectError as e:
+            return {"ok": False, "message": str(e)}
+        except OSError:
+            log.exception("Gagal menyimpan segmen %s", key)
+            return {"ok": False, "message": "Gagal menyimpan segmen. Detail ada di file log."}
 
     # ------------------------------------------------------------ settings & output
 

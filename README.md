@@ -38,6 +38,7 @@ Semua ada di `%LOCALAPPDATA%\YTClipper` (macOS: `~/Library/Application Support/Y
 |---|---|
 | Log (rotasi 2 MB × 4) | `logs\yt-clipper.log` — menu **Bantuan → Buka log** |
 | Pengaturan | `settings.json` (folder output, mode potong, format audio) |
+| Segmen tersimpan | `projects\<video_id>.json` — disimpan otomatis, dipulihkan saat video/file yang sama dibuka lagi (tidak ikut terhapus saat bersihkan cache) |
 | Cache unduhan | `cache\<video_id>\` — hapus lewat tombol **Cache: …** di footer atau menu Bantuan |
 | Binary yang dipakai | `bin\` (disalin dari `bin\` project / bundle saat pertama jalan) |
 

@@ -125,3 +125,22 @@ test("setDuration memotong segmen yang lewat batas", () => {
   assert.equal(list.length, 2);
   assert.deepEqual([list[0].start, list[0].end], [90, 95.5]);
 });
+
+test("SegmentStore.restore & toJSON", () => {
+  const st = new S.SegmentStore(100);
+  const added = st.restore([
+    { name: "Klip 7", start: 50, end: 60 },
+    { name: "Intro", start: 0, end: 5 },
+    { name: "Lewat", start: 95, end: 130 },   // end dipotong ke durasi
+    { name: "Di luar", start: 120, end: 130 }, // start lewat durasi: dilewati
+    { name: "", start: 1, end: 2 },            // nama kosong: dilewati
+    { start: "x", end: 2 },
+  ]);
+  assert.equal(added, 3);
+  assert.deepEqual(st.toJSON(), [
+    { name: "Intro", start: 0, end: 5 },
+    { name: "Klip 7", start: 50, end: 60 },
+    { name: "Lewat", start: 95, end: 100 },
+  ]);
+  assert.equal(st.add({ start: 10, end: 20 }).segment.name, "Klip 8"); // lanjut dari nomor terbesar
+});

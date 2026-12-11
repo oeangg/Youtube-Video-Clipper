@@ -25,6 +25,7 @@ node --test tests\js\logic.test.cjs       :: test JS saja (butuh Node.js)
 | `test_media_server.py` | HTTP Range (206/416/HEAD), token acak, tolak file di luar cache |
 | `test_cutter.py` | Sanitasi nama file, penomoran `(1)`, command ffmpeg, progress, potong sungguhan (akurat/cepat/m4a/mp3), error per segmen, cancel |
 | `test_api_cut.py` | Validasi `start_cut`, settings, `open_folder` tidak pernah menjalankan file |
+| `test_projects.py` | Simpan/pulihkan segmen per video: roundtrip, key tidak valid (path traversal) ditolak, segmen rusak dibuang, file rusak diabaikan |
 | `test_localmedia.py` | **Buka File…**: parsing ffprobe, file yang tidak dipilih lewat dialog ditolak, kontainer output (mkv/webm/mov), audio non-AAC di-encode, potong MKV & MP3 sungguhan, bersihkan cache tidak menutup file lokal |
 | `test_polish.py` | Registry proses & `kill_all`, kill anak-cucu proses, pesan error baru, batas panjang path, bersihkan cache, Tentang, log error UI |
 | `test_js.py` → `tests/js/logic.test.cjs` | Format/parse waktu `hh:mm:ss.mmm`, validasi segmen, overlap, lane timeline, drag |
@@ -148,6 +149,16 @@ Kolom "Hasil yang diharapkan" adalah patokan lulus. Centang kalau sesuai; catat 
 | T5 | Ambil info video | Kartu **Sumber YouTube** di kanan atas dengan pilihan kualitas 2×2 dan tombol Download |
 | T6 | Setelah download selesai | Kartu sumber terlipat jadi satu baris; **Ubah kualitas ▾** membukanya lagi |
 | T7 | Klik **Log aktivitas** di kartu Progress | Log terbuka/tertutup |
+
+### E3. Segmen tersimpan
+
+| # | Langkah | Hasil yang diharapkan |
+|---|---|---|
+| P1 | Buka video, buat 3 segmen, rename satu, tutup app | — |
+| P2 | Buka app lagi, buka video/file yang sama | Toast "3 segmen dari sesi sebelumnya dipulihkan."; nama & waktu sama persis |
+| P3 | Tambah segmen baru | Nama lanjut dari nomor terbesar (mis. "Klip 4") |
+| P4 | Hapus semua segmen, tutup & buka lagi | Tidak ada segmen yang dipulihkan |
+| P5 | **Bersihkan cache** lalu download video yang sama lagi | Segmen tetap dipulihkan |
 
 ### F. Output & potong
 

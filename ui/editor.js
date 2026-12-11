@@ -80,6 +80,7 @@
     ed.pendingSeek = sameVideo ? getT() : 0;
     ed.ready = false;
     ed.videoId = videoId;
+    ed.title = title || "";
     ed.fallbackDuration = duration || 0;
     setNoPreview(false);
     setControlsEnabled(false);
@@ -116,6 +117,7 @@
       store.setDuration(ed.duration);
     }
     ed.store = store;
+    if (store.persist === undefined) restoreSaved(ed.videoId, store);
     if (ed.selectedId != null && !store.get(ed.selectedId)) ed.selectedId = null;
     ed.rowErrors.clear();
     ed.ready = true;
@@ -169,6 +171,49 @@
       $(id).disabled = !on || ed.noPreview;
     }
     timelineEl.classList.toggle("disabled", !on);
+  }
+
+  // ------------------------------------------------------------ segmen tersimpan (per video)
+
+  const saveTimers = new Map(); // key -> timeout
+
+  /** Ambil segmen tersimpan dari backend lalu masukkan ke store (sekali per video per sesi). */
+  async function restoreSaved(key, store) {
+    store.persist = false; // jangan simpan daftar kosong sebelum hasil pulihan datang
+    let res;
+    try {
+      res = await window.pywebview.api.get_segments(key);
+    } catch (err) {
+      res = { ok: false, message: String(err) };
+    }
+    const added = res.ok ? store.restore(res.segments) : 0;
+    store.persist = true;
+    if (!res.ok) log(`Segmen tersimpan tidak bisa dimuat: ${res.message}`, "err");
+    if (added) {
+      if (ed.store === store) renderAll();
+      log(`${added} segmen tersimpan dipulihkan.`, "ok");
+      showToast(`${added} segmen dari sesi sebelumnya dipulihkan.`, "ok");
+    } else if (store.items.length) {
+      scheduleSave(); // segmen sudah dibuat sebelum pulihan selesai
+    }
+  }
+
+  /** Simpan segmen video yang sedang dibuka (digabung per 400 ms). */
+  function scheduleSave() {
+    const store = ed.store;
+    const key = ed.videoId;
+    if (!store || !key || !store.persist) return;
+    const title = ed.title;
+    clearTimeout(saveTimers.get(key));
+    saveTimers.set(key, setTimeout(async () => {
+      saveTimers.delete(key);
+      try {
+        const res = await window.pywebview.api.save_segments(key, store.toJSON(), title);
+        if (!res.ok) log(`Gagal menyimpan segmen: ${res.message}`, "err");
+      } catch (err) {
+        log(`Gagal menyimpan segmen: ${err}`, "err");
+      }
+    }, 400));
   }
 
   // ------------------------------------------------------------ playback
@@ -539,6 +584,7 @@
       ? `${segs.length} segmen · total ${formatTime(total)}`
       : "";
     document.dispatchEvent(new CustomEvent("segmentschange", { detail: { count: segs.length } }));
+    scheduleSave();
     const warn = $("#segment-warning");
     if (overlaps.size) {
       warn.textContent = `⚠ Ada ${overlaps.size} segmen yang tumpang tindih. Boleh saja, tapi bagian yang sama akan muncul di lebih dari satu klip.`;
