@@ -7,6 +7,8 @@ Mode:
 Audio saja: m4a (copy kalau sumbernya AAC, selain itu encode AAC) atau mp3 (selalu encode libmp3lame 192k).
 Vertikal 9:16 (Shorts/Reels/TikTok): selalu re-encode ke 1080x1920, "crop" (posisi horizontal
 bisa diatur) atau "blur" (video utuh di tengah, latar = video yang di-blur).
+Gabung (merge=True): tiap segmen dipotong ke file sementara dengan pengaturan yang sama, lalu
+disambung (concat demuxer, tanpa encode ulang) jadi satu file "<judul> - Gabungan".
 Sumber bisa file cache (hasil download) atau file lokal yang dipilih user.
 """
 
@@ -15,6 +17,7 @@ from __future__ import annotations
 import logging
 import math
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -239,7 +242,7 @@ class CutJob:
 
     def __init__(self, source: Path, title: str, segments: list[dict], output_dir: Path,
                  mode: str, audio_format: str, emit: EmitFn, kind: str | None = None,
-                 acodec: str | None = None, vertical: dict | None = None):
+                 acodec: str | None = None, vertical: dict | None = None, merge: bool = False):
         """kind/acodec: dari ffprobe untuk file lokal; untuk file cache ditebak dari ekstensi."""
         self.id = uuid.uuid4().hex[:10]
         self.source = source
@@ -247,6 +250,9 @@ class CutJob:
         # File cache selalu AAC; file lokal hanya di-copy ke m4a kalau audionya memang AAC.
         self.audio_copy = acodec is None or acodec == "aac"
         self.vertical = vertical if self.kind == "video" else None
+        self.merge = merge
+        if merge:  # kompilasi: urut waktu
+            segments = sorted(segments, key=lambda s: (s["start"], s["end"]))
         self.title = title
         self.segments = segments
         self.output_dir = output_dir
@@ -273,7 +279,11 @@ class CutJob:
         return self._done.wait(timeout)
 
     def _emit(self, **data) -> None:
-        self._emit_raw(jobId=self.id, count=len(self.segments), **data)
+        # Mode gabung: potong segmen = 0–95%, menyambung = 95–100%.
+        if self.merge and data.get("status") == "progress" and data.get("stage") != "merge" \
+                and data.get("overall") is not None:
+            data["overall"] = round(data["overall"] * 0.95, 1)
+        self._emit_raw(jobId=self.id, count=len(self.segments), merge=self.merge, **data)
 
     def run(self) -> None:
         results: list[dict] = []
@@ -287,8 +297,17 @@ class CutJob:
             taken: set[str] = set()
             ext = output_ext(self.kind, self.audio_format, self.mode, self.source.suffix, self.vertical)
             suffix = "9x16" if self.vertical else ""
-            log.info("Potong mulai [%s] %d segmen, mode=%s, kind=%s, ext=%s, vertikal=%s -> %s",
-                     self.id, len(self.segments), self.mode, self.kind, ext, self.vertical, self.output_dir)
+            log.info("Potong mulai [%s] %d segmen, mode=%s, kind=%s, ext=%s, vertikal=%s, gabung=%s -> %s",
+                     self.id, len(self.segments), self.mode, self.kind, ext, self.vertical, self.merge,
+                     self.output_dir)
+
+            if self.merge:
+                final = self._run_merge(ffmpeg, ext, suffix, durations, total)
+                results = final.get("results", [])
+                self._done.set()
+                log.info("Potong selesai [%s]: %s (gabung)", self.id, final["status"])
+                self._emit(outputDir=str(self.output_dir), **final)
+                return
 
             for i, seg in enumerate(self.segments):
                 if self._cancelled.is_set():
@@ -318,6 +337,70 @@ class CutJob:
         self._done.set()
         log.info("Potong selesai [%s]: %s, %d hasil", self.id, final["status"], len(results))
         self._emit(outputDir=str(self.output_dir), **final)
+
+    def _run_merge(self, ffmpeg: Path, ext: str, suffix: str, durations: list[float], total: float) -> dict:
+        work = self.output_dir / f".ytclipper-gabung-{self.id}"
+        try:
+            work.mkdir(parents=True, exist_ok=True)
+            parts: list[Path] = []
+            done_dur = 0.0
+            for i, seg in enumerate(self.segments):
+                if self._cancelled.is_set():
+                    return {"status": "cancelled", "results": []}
+                part = work / f"part{i:03d}.{ext}"
+                self._emit(status="progress", index=i, segmentName=seg["name"], segmentPercent=0,
+                           overall=round(done_dur / total * 100, 1), speed=None)
+                res = self._cut_one(ffmpeg, i, seg, part, done_dur, total)
+                if res.get("cancelled"):
+                    return {"status": "cancelled", "results": []}
+                if not res["ok"]:
+                    return {"status": "error", "results": [],
+                            "message": f"Segmen \"{seg['name']}\" gagal dipotong, jadi tidak bisa digabung. "
+                                       f"{res['message']}"}
+                parts.append(part)
+                done_dur += durations[i]
+
+            self._emit(status="progress", stage="merge", index=len(parts) - 1, segmentName="Gabungan",
+                       segmentPercent=None, overall=95, speed=None)
+            stem = fit_stem(self.output_dir, output_stem(self.title, "Gabungan", suffix), ext)
+            out = unique_path(self.output_dir, stem, ext)
+            res = self._concat(ffmpeg, work, parts, out)
+            if res.get("cancelled"):
+                return {"status": "cancelled", "results": []}
+            if not res["ok"]:
+                return {"status": "error", "results": [], "message": res["message"]}
+            res["parts"] = len(parts)
+            return {"status": "done", "results": [res], "overall": 100}
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+    def _concat(self, ffmpeg: Path, work: Path, parts: list[Path], out: Path) -> dict:
+        listing = work / "daftar.txt"
+        # Nama relatif (dibaca relatif terhadap folder daftar.txt) supaya tidak ada masalah kutip/path.
+        listing.write_text("".join(f"file '{p.name}'\n" for p in parts), encoding="utf-8")
+        cmd = [str(ffmpeg), "-hide_banner", "-nostdin", "-n", "-loglevel", "error",
+               "-f", "concat", "-safe", "0", "-i", str(listing), "-map", "0", "-c", "copy"]
+        if out.suffix.lower() in _MOV_FAMILY:
+            cmd += ["-movflags", "+faststart"]
+        cmd.append(str(out))
+        log.info("[%s] gabung %d bagian -> %s", self.id, len(parts), out.name)
+        proc = binaries.popen(cmd, stderr=subprocess.STDOUT)
+        with self._lock:
+            self._proc = proc
+        if self._cancelled.is_set():
+            binaries.kill_tree(proc)
+        output = (proc.communicate()[0] or b"").decode("utf-8", errors="replace")
+        with self._lock:
+            self._proc = None
+        if self._cancelled.is_set():
+            _unlink_retry(out)
+            return {"cancelled": True}
+        if proc.returncode != 0 or not out.is_file() or out.stat().st_size == 0:
+            log.error("[%s] ffmpeg concat gagal (rc=%s):\n%s", self.id, proc.returncode, output)
+            _unlink_retry(out)
+            return {"ok": False, "name": "Gabungan", "message": friendly_ffmpeg_error(output)}
+        return {"ok": True, "name": "Gabungan", "file": out.name, "path": str(out),
+                "sizeBytes": out.stat().st_size}
 
     def _cut_one(self, ffmpeg: Path, index: int, seg: dict, out: Path,
                  done_before: float, total: float) -> dict:

@@ -159,6 +159,14 @@
               <label><input type="radio" name="audio-format" value="mp3" /><span>MP3</span></label>
             </div>
           </div>
+          <div class="field" id="output-mode-field">
+            <label>Hasil</label>
+            <div class="segmented" role="radiogroup">
+              <label><input type="radio" name="output-mode" value="separate" checked /><span>File terpisah</span></label>
+              <label><input type="radio" name="output-mode" value="merge" /><span>Gabung jadi 1</span></label>
+            </div>
+            <div class="hint" id="output-mode-hint" hidden>Semua segmen disambung urut waktu jadi satu file "… - Gabungan".</div>
+          </div>
           <div class="field" id="aspect-field" hidden>
             <label>Format video</label>
             <div class="segmented" role="radiogroup">

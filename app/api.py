@@ -281,7 +281,7 @@ class Api:
 
     def set_settings(self, changes: dict) -> dict:
         allowed = {k: v for k, v in (changes or {}).items()
-                   if k in ("cutMode", "audioFormat", "aspect", "verticalFit", "cropX")}
+                   if k in ("cutMode", "audioFormat", "aspect", "verticalFit", "cropX", "outputMode")}
         try:
             return {"ok": True, "settings": settings.update(**allowed)}
         except ValueError:
@@ -343,7 +343,7 @@ class Api:
 
     def start_cut(self, params: dict) -> dict:
         """params: {source, title, segments: [{name, start, end}], mode, audioFormat,
-        vertical?: {fit: crop|blur, x: 0..1}}.
+        vertical?: {fit: crop|blur, x: 0..1}, merge?: bool}.
 
         Progress dikirim sebagai event
         {"type": "cut", "jobId", "status": progress|segment_done|done|cancelled|error, ...}.
@@ -385,7 +385,7 @@ class Api:
                                 audio_format, emit=lambda **d: self._events.emit("cut", **d),
                                 kind=local["kind"] if local else None,
                                 acodec=local["acodec"] if local else None,
-                                vertical=vertical or None)
+                                vertical=vertical or None, merge=bool(params.get("merge")))
             self._cut_job = job
         threading.Thread(target=job.run, name=f"cut-{job.id}", daemon=True).start()
         return {"ok": True, "jobId": job.id, "count": len(segments), "outputDir": str(out_dir)}

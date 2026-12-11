@@ -25,6 +25,7 @@ node --test tests\js\logic.test.cjs       :: test JS saja (butuh Node.js)
 | `test_media_server.py` | HTTP Range (206/416/HEAD), token acak, tolak file di luar cache |
 | `test_cutter.py` | Sanitasi nama file, penomoran `(1)`, command ffmpeg, progress, potong sungguhan (akurat/cepat/m4a/mp3), error per segmen, cancel |
 | `test_api_cut.py` | Validasi `start_cut`, settings, `open_folder` tidak pernah menjalankan file |
+| `test_merge.py` | Gabung segmen: urut waktu, akurat/cepat/vertikal/audio, segmen gagal = error tanpa file sisa, batal membersihkan folder sementara |
 | `test_vertical.py` | Format vertikal 9:16: filter crop/blur, validasi setting & API, encode sungguhan dari sumber lebar & tegak → 1080×1920 |
 | `test_projects.py` | Simpan/pulihkan segmen per video: roundtrip, key tidak valid (path traversal) ditolak, segmen rusak dibuang, file rusak diabaikan |
 | `test_localmedia.py` | **Buka File…**: parsing ffprobe, file yang tidak dipilih lewat dialog ditolak, kontainer output (mkv/webm/mov), audio non-AAC di-encode, potong MKV & MP3 sungguhan, bersihkan cache tidak menutup file lokal |
@@ -183,6 +184,15 @@ Kolom "Hasil yang diharapkan" adalah patokan lulus. Centang kalau sesuai; catat 
 | F16 | **Gagal:** pilih folder read-only (mis. `C:\Windows`) | "Folder output tidak bisa ditulis… Pilih folder lain." |
 | F17 | **Gagal:** folder output dengan path sangat panjang | Nama file dipendekkan otomatis, atau pesan "Path folder output terlalu panjang…" |
 | F18 | **Gagal:** hapus/rename folder output saat app terbuka lalu potong | Folder dibuat ulang otomatis, atau pesan jelas kalau tidak bisa |
+
+### F0. Gabung jadi 1 file
+
+| # | Langkah | Hasil yang diharapkan |
+|---|---|---|
+| G1 | Buat 3 segmen (urutan acak), Hasil → **Gabung jadi 1** | Tombol jadi "Potong & Gabung 3 Segmen" |
+| G2 | Potong (mode Akurat) | Progress per segmen lalu "Menggabungkan 3 klip…"; hasil satu file `<judul> - Gabungan.mp4`, isinya urut waktu, durasi = total segmen |
+| G3 | Ulangi dengan mode Cepat, Vertikal 9:16, dan sumber audio | Masing-masing menghasilkan satu file yang bisa diputar mulus |
+| G4 | Batal di tengah proses | "Dibatalkan — file gabungan tidak dibuat"; tidak ada folder `.ytclipper-gabung-…` tersisa di folder output |
 
 ### F1. Format vertikal 9:16
 

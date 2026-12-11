@@ -19,6 +19,7 @@ CUT_MODES = ("fast", "accurate")
 AUDIO_FORMATS = ("m4a", "mp3")
 ASPECTS = ("original", "vertical")
 VERTICAL_FITS = ("crop", "blur")
+OUTPUT_MODES = ("separate", "merge")
 
 _lock = threading.Lock()
 
@@ -37,7 +38,7 @@ def default_output_dir() -> str:
 
 def defaults() -> dict:
     return {"outputDir": default_output_dir(), "cutMode": "fast", "audioFormat": "m4a",
-            "aspect": "original", "verticalFit": "crop", "cropX": 0.5}
+            "aspect": "original", "verticalFit": "crop", "cropX": 0.5, "outputMode": "separate"}
 
 
 def _validate(key: str, value) -> bool:
@@ -51,6 +52,8 @@ def _validate(key: str, value) -> bool:
         return value in ASPECTS
     if key == "verticalFit":
         return value in VERTICAL_FITS
+    if key == "outputMode":
+        return value in OUTPUT_MODES
     if key == "cropX":
         return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 1
     return False

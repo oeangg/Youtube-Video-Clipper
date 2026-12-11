@@ -373,16 +373,18 @@ function updateBusyUI() {
   const count = window.Editor ? window.Editor.segments().length : 0;
   const cut = $("#btn-cut");
   cut.disabled = busy || !state.media || count === 0 || !state.settings || pending.has("cut");
+  const merging = getRadio("output-mode") === "merge";
   cut.innerHTML = cutting
     ? '<span class="spinner"></span>Memotong…'
-    : count > 1 ? `Potong ${count} Segmen` : "Potong Segmen";
+    : merging && count > 1 ? `Potong & Gabung ${count} Segmen`
+      : count > 1 ? `Potong ${count} Segmen` : "Potong Segmen";
   $("#cut-hint").textContent = !state.media
     ? "Download video atau buka file dari komputer dulu."
     : count === 0 ? "Buat minimal satu segmen di timeline." : "";
   $("#cut-hint").hidden = !$("#cut-hint").textContent;
 
   $("#btn-choose-dir").disabled = cutting || !state.settings || pending.has("chooseDir");
-  for (const el of document.querySelectorAll('input[name="cut-mode"], input[name="audio-format"], input[name="aspect"], input[name="vertical-fit"]')) {
+  for (const el of document.querySelectorAll('input[name="cut-mode"], input[name="audio-format"], input[name="aspect"], input[name="vertical-fit"], input[name="output-mode"]')) {
     el.disabled = cutting;
   }
 }
@@ -587,6 +589,7 @@ function applySettings(s) {
   requestAnimationFrame(() => { dirInput.scrollLeft = dirInput.scrollWidth; }); // tampilkan ujung path
   setRadio("cut-mode", s.cutMode);
   setRadio("aspect", s.aspect);
+  setRadio("output-mode", s.outputMode);
   setRadio("vertical-fit", s.verticalFit);
   state.cropX = s.cropX;
   if (state.media?.kind !== "audio") setRadio("audio-format", s.audioFormat);
@@ -616,6 +619,7 @@ function updateOutputOptions() {
   const vertical = isVertical();
   const fit = getRadio("vertical-fit");
   $("#audio-format-field").hidden = !isAudio;
+  $("#output-mode-hint").hidden = getRadio("output-mode") !== "merge";
   $("#aspect-field").hidden = !state.media || isAudio;
   $("#vertical-fit").hidden = !vertical;
   $("#aspect-hint").textContent = !vertical ? ""
@@ -663,6 +667,9 @@ for (const el of document.querySelectorAll('input[name="cut-mode"]')) {
 }
 for (const el of document.querySelectorAll('input[name="audio-format"]')) {
   el.addEventListener("change", () => { updateOutputOptions(); saveSetting({ audioFormat: el.value }); });
+}
+for (const el of document.querySelectorAll('input[name="output-mode"]')) {
+  el.addEventListener("change", () => { updateOutputOptions(); updateBusyUI(); saveSetting({ outputMode: el.value }); });
 }
 for (const el of document.querySelectorAll('input[name="aspect"]')) {
   el.addEventListener("change", () => { updateOutputOptions(); saveSetting({ aspect: el.value }); });
@@ -724,7 +731,11 @@ eventHandlers.cut = (ev) => {
         ev.segmentPercent != null ? `segmen ${Math.floor(ev.segmentPercent)}%` : "",
         ev.speed ? `${ev.speed.toFixed(1)}× realtime` : "",
       ].filter(Boolean).join(" · ");
-      setProgress({ text: `Memotong ${ev.index + 1}/${ev.count}: ${ev.segmentName}`, overall: ev.overall, sub });
+      const text = ev.stage === "merge"
+        ? `Menggabungkan ${ev.count} klip…`
+        : `Memotong ${ev.index + 1}/${ev.count}: ${ev.segmentName}`;
+      setProgress({ text, overall: ev.overall, sub: ev.stage === "merge" ? "" : sub,
+        mode: ev.stage === "merge" ? "indeterminate" : "" });
       break;
     }
     case "segment_done": {
@@ -745,11 +756,13 @@ eventHandlers.cut = (ev) => {
       const failCount = results.length - okCount;
       let text, mode;
       if (ev.status === "done") {
-        text = failCount ? `Selesai: ${okCount} berhasil, ${failCount} gagal` : `Selesai: ${okCount} klip tersimpan`;
+        text = ev.merge && okCount
+          ? `Selesai: ${ev.count} segmen digabung jadi 1 file`
+          : failCount ? `Selesai: ${okCount} berhasil, ${failCount} gagal` : `Selesai: ${okCount} klip tersimpan`;
         mode = failCount ? "error" : "done";
         showToast(text, failCount ? "err" : "ok");
       } else if (ev.status === "cancelled") {
-        text = `Dibatalkan — ${okCount} klip sudah tersimpan`;
+        text = ev.merge ? "Dibatalkan — file gabungan tidak dibuat" : `Dibatalkan — ${okCount} klip sudah tersimpan`;
         mode = "";
       } else {
         text = "Gagal memotong";
@@ -758,7 +771,7 @@ eventHandlers.cut = (ev) => {
         log(ev.message, "err");
       }
       setProgress({ text, overall: ev.status === "done" ? 100 : null, sub: ev.status === "error" ? ev.message : ev.outputDir, mode });
-      renderCutResults(results, `Hasil (${okCount}/${ev.count})`);
+      renderCutResults(results, ev.merge ? "Hasil (gabungan)" : `Hasil (${okCount}/${ev.count})`);
       log(text, mode === "error" ? "err" : "ok");
       updateBusyUI();
       break;
@@ -777,6 +790,7 @@ async function startCut() {
     mode: getRadio("cut-mode"),
     audioFormat: state.media.kind === "audio" ? getRadio("audio-format") : "m4a",
     vertical: isVertical() ? { fit: getRadio("vertical-fit"), x: state.cropX ?? 0.5 } : null,
+    merge: getRadio("output-mode") === "merge",
   };
   try {
     const res = await window.pywebview.api.start_cut(params);
