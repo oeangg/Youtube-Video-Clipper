@@ -17,6 +17,14 @@ if not exist ".venv\Scripts\python.exe" (
     ".venv\Scripts\python.exe" -m pip install -r requirements.txt || goto :error
 )
 
+REM bin\ tidak ikut di Git: unduh yt-dlp, ffmpeg, ffprobe, deno kalau ada yang belum ada.
+set NEED_BIN=
+for %%B in (yt-dlp ffmpeg ffprobe deno) do if not exist "bin\%%B.exe" set NEED_BIN=1
+if defined NEED_BIN (
+    echo Mengunduh yt-dlp, ffmpeg, ffprobe, dan deno ke bin\ ^(sekali saja, sekitar 150-200 MB^) ...
+    ".venv\Scripts\python.exe" scripts\fetch_binaries.py || goto :error
+)
+
 ".venv\Scripts\python.exe" -m app.main %*
 if errorlevel 1 goto :error
 exit /b 0
