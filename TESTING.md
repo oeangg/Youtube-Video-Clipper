@@ -197,6 +197,18 @@ Kolom "Hasil yang diharapkan" adalah patokan lulus. Centang kalau sesuai; catat 
 | F17 | **Gagal:** folder output dengan path sangat panjang | Nama file dipendekkan otomatis, atau pesan "Path folder output terlalu panjang…" |
 | F18 | **Gagal:** hapus/rename folder output saat app terbuka lalu potong | Folder dibuat ulang otomatis, atau pesan jelas kalau tidak bisa |
 
+### F00. Template nama file
+
+| # | Langkah | Hasil yang diharapkan |
+|---|---|---|
+| N1 | Kartu Output → **Nama file** default | `{judul} - {segmen}`, contoh nama tampil di bawahnya |
+| N2 | Klik chip `no`, ketik `. ` di depan → `{no}. {judul} - {segmen}` | Contoh berubah langsung: `02. … - Gol Menalo.mp4` |
+| N3 | Potong 2 segmen | File `01. <judul> - Klip 1.mp4`, `02. …` |
+| N4 | Ketik `{judul}` saja lalu klik di luar | Pesan merah "harus memuat {segmen} atau {no}"; template dikembalikan |
+| N5 | Ketik kode salah `{nama}` | Pesan "Kode tidak dikenal" |
+| N6 | Tutup & buka app | Template terakhir diingat |
+| N7 | Jendela 1200×800 dengan semua opsi Output terbuka | Tombol **Potong** tetap terlihat di bawah sidebar |
+
 ### F0. Gabung jadi 1 file
 
 | # | Langkah | Hasil yang diharapkan |

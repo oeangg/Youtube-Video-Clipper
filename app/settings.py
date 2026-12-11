@@ -38,7 +38,8 @@ def default_output_dir() -> str:
 
 def defaults() -> dict:
     return {"outputDir": default_output_dir(), "cutMode": "fast", "audioFormat": "m4a",
-            "aspect": "original", "verticalFit": "crop", "cropX": 0.5, "outputMode": "separate"}
+            "aspect": "original", "verticalFit": "crop", "cropX": 0.5, "outputMode": "separate",
+            "nameTemplate": "{judul} - {segmen}"}
 
 
 def _validate(key: str, value) -> bool:
@@ -52,6 +53,9 @@ def _validate(key: str, value) -> bool:
         return value in ASPECTS
     if key == "verticalFit":
         return value in VERTICAL_FITS
+    if key == "nameTemplate":
+        from app.cutter import validate_template  # hindari import melingkar saat modul dimuat
+        return not validate_template(value)
     if key == "outputMode":
         return value in OUTPUT_MODES
     if key == "cropX":

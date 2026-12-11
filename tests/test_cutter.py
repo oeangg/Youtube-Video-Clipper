@@ -257,3 +257,63 @@ def test_unwritable_output_dir(tmp_path, monkeypatch):
     _, events, t = run_job(src, [{"name": "A", "start": 0, "end": 1}], blocker / "sub", "fast")
     t.join(10)
     assert events[-1]["status"] == "error" and "tidak bisa ditulis" in events[-1]["message"]
+
+
+# ------------------------------------------------------------ template nama file
+
+import datetime  # noqa: E402
+
+
+@pytest.mark.parametrize("template, expected", [
+    ("{judul} - {segmen}", "Video Keren - Gol"),
+    ("{no}. {segmen}", "03. Gol"),
+    ("{segmen} [{start}-{end}]", "Gol [02m39s-1h02m05s]"),
+    ("{tanggal} {judul} {segmen}", "2026-12-11 Video Keren Gol"),
+    ("{segmen}: {judul}?", "Gol Video Keren"),  # karakter terlarang dibuang
+])
+def test_output_stem_template(template, expected):
+    day = datetime.date(2026, 12, 11)
+    assert cutter.output_stem("Video: Keren", "Gol", "", template, 3, 159.2, 3725, day) == expected
+
+
+def test_output_stem_template_edges():
+    # judul kosong: pemisah sisa di pinggir dibuang
+    assert cutter.output_stem("", "Intro", "", "{judul} - {segmen}") == "Intro"
+    # template tidak valid -> default
+    assert cutter.output_stem("T", "S", "", "{x}") == "T - S"
+    # merge (index None): {no} kosong
+    assert cutter.output_stem("T", "Gabungan", "9x16", "{no} {segmen}") == "Gabungan 9x16"
+
+
+@pytest.mark.parametrize("template, msg", [
+    ("", "kosong"), ("   ", "kosong"), ("{judul}", "{segmen} atau {no}"), ("{segmen} {nama}", "tidak dikenal"),
+    ("{segmen} {", "berpasangan"), ("x" * 121 + "{no}", "maksimal"), (None, "kosong"),
+])
+def test_validate_template(template, msg):
+    assert msg in cutter.validate_template(template)
+
+
+def test_template_setting_and_api(tmp_path, monkeypatch):
+    monkeypatch.setenv("YTCLIPPER_DATA_DIR", str(tmp_path))
+    from app.api import Api
+    api = Api()
+    try:
+        assert settings.load()["nameTemplate"] == "{judul} - {segmen}"
+        assert api.preview_name("{no}. {segmen}", "Judul")["example"] == "02. Gol Menalo.mp4"
+        assert api.preview_name("{judul}")["ok"] is False
+        assert api.set_settings({"nameTemplate": "{no} {segmen}"})["settings"]["nameTemplate"] == "{no} {segmen}"
+        res = api.set_settings({"nameTemplate": "{judul}"})
+        assert res["ok"] is False and "{segmen}" in res["message"]
+    finally:
+        api._shutdown()
+
+
+@needs_ffmpeg
+def test_cut_uses_template(sample, tmp_path, use_bin_ffmpeg):
+    video, _ = sample
+    events = []
+    job = cutter.CutJob(video, "Judul", cutter.validate_segments(
+        [{"name": "A", "start": 0, "end": 1}, {"name": "B", "start": 2, "end": 3}]),
+        tmp_path, "fast", "m4a", emit=lambda **d: events.append(d), name_template="{no} - {segmen} ({start})")
+    job.run()
+    assert [r["file"] for r in events[-1]["results"]] == ["01 - A (00m00s).mp4", "02 - B (00m02s).mp4"]

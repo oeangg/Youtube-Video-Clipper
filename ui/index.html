@@ -160,6 +160,19 @@
               <label><input type="radio" name="audio-format" value="mp3" /><span>MP3</span></label>
             </div>
           </div>
+          <div class="field">
+            <label for="name-template">Nama file</label>
+            <input type="text" class="input input-block mono" id="name-template" maxlength="120" spellcheck="false" />
+            <div class="token-chips" id="token-chips" title="Klik untuk menyisipkan">
+              <button type="button" data-token="{judul}">judul</button>
+              <button type="button" data-token="{segmen}">segmen</button>
+              <button type="button" data-token="{no}">no</button>
+              <button type="button" data-token="{start}">start</button>
+              <button type="button" data-token="{end}">end</button>
+              <button type="button" data-token="{tanggal}">tanggal</button>
+            </div>
+            <div class="hint name-example" id="name-example"></div>
+          </div>
           <div class="field" id="output-mode-field">
             <label>Hasil</label>
             <div class="segmented" role="radiogroup">
@@ -188,8 +201,10 @@
             </div>
             <div class="hint" id="cut-mode-hint"></div>
           </div>
-          <button class="btn btn-primary btn-block" id="btn-cut" disabled>Potong Semua Segmen</button>
-          <div class="hint center" id="cut-hint">Download video (atau buka file) dan buat segmen dulu.</div>
+          <div class="cut-action">
+            <button class="btn btn-primary btn-block" id="btn-cut" disabled>Potong Semua Segmen</button>
+            <div class="hint center" id="cut-hint">Download video (atau buka file) dan buat segmen dulu.</div>
+          </div>
         </div>
 
         <div class="card" id="card-progress">

@@ -14,6 +14,7 @@ Sumber bisa file cache (hasil download) atau file lokal yang dipilih user.
 
 from __future__ import annotations
 
+import datetime
 import logging
 import math
 import re
@@ -61,10 +62,55 @@ def sanitize_filename(name: str, max_len: int = 120, fallback: str = "klip") -> 
     return s
 
 
-def output_stem(title: str, segment_name: str, suffix: str = "") -> str:
-    seg = sanitize_filename(segment_name, MAX_SEGMENT_NAME)
-    t = sanitize_filename(title or "", MAX_TITLE, fallback="")
-    stem = f"{t} - {seg}" if t else seg
+DEFAULT_TEMPLATE = "{judul} - {segmen}"
+TEMPLATE_TOKENS = ("judul", "segmen", "no", "start", "end", "tanggal")
+MAX_TEMPLATE = 120
+_TOKEN_RE = re.compile(r"\{([^{}]*)\}")
+_EDGE_SEPARATORS = " -_.,|"
+
+
+def validate_template(template) -> str:
+    """Return pesan error (bahasa Indonesia) atau "" kalau template valid."""
+    if not isinstance(template, str) or not template.strip():
+        return "Template nama file tidak boleh kosong."
+    if len(template) > MAX_TEMPLATE:
+        return f"Template nama file maksimal {MAX_TEMPLATE} karakter."
+    unknown = [t for t in _TOKEN_RE.findall(template) if t not in TEMPLATE_TOKENS]
+    if unknown:
+        return f"Kode tidak dikenal: {{{unknown[0]}}}. Yang bisa dipakai: " + \
+            ", ".join(f"{{{t}}}" for t in TEMPLATE_TOKENS)
+    if template.count("{") != template.count("}"):
+        return "Kurung kurawal { } pada template tidak berpasangan."
+    if "{segmen}" not in template and "{no}" not in template:
+        return "Template harus memuat {segmen} atau {no}, supaya tiap klip punya nama berbeda."
+    return ""
+
+
+def name_time(sec: float) -> str:
+    """Waktu yang aman untuk nama file: 02m39s / 1h02m03s (tanpa titik dua)."""
+    total = max(0, int(round(sec)))
+    h, rem = divmod(total, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h}h{m:02d}m{s:02d}s" if h else f"{m:02d}m{s:02d}s"
+
+
+def output_stem(title: str, segment_name: str, suffix: str = "", template: str = DEFAULT_TEMPLATE,
+                index: int | None = None, start: float = 0.0, end: float = 0.0,
+                today: datetime.date | None = None) -> str:
+    """Nama file (tanpa ekstensi) dari template. index = nomor segmen (mulai 1) atau None."""
+    if validate_template(template):
+        template = DEFAULT_TEMPLATE
+    values = {
+        "judul": sanitize_filename(title or "", MAX_TITLE, fallback=""),
+        "segmen": sanitize_filename(segment_name, MAX_SEGMENT_NAME),
+        "no": f"{index:02d}" if index is not None else "",
+        "start": name_time(start),
+        "end": name_time(end),
+        "tanggal": (today or datetime.date.today()).isoformat(),
+    }
+    stem = _TOKEN_RE.sub(lambda m: values.get(m.group(1), ""), template)
+    stem = sanitize_filename(stem, MAX_TITLE + MAX_SEGMENT_NAME + 60).strip(_EDGE_SEPARATORS)
+    stem = stem or values["segmen"]
     return f"{stem} {suffix}" if suffix else stem
 
 
@@ -242,7 +288,8 @@ class CutJob:
 
     def __init__(self, source: Path, title: str, segments: list[dict], output_dir: Path,
                  mode: str, audio_format: str, emit: EmitFn, kind: str | None = None,
-                 acodec: str | None = None, vertical: dict | None = None, merge: bool = False):
+                 acodec: str | None = None, vertical: dict | None = None, merge: bool = False,
+                 name_template: str = DEFAULT_TEMPLATE):
         """kind/acodec: dari ffprobe untuk file lokal; untuk file cache ditebak dari ekstensi."""
         self.id = uuid.uuid4().hex[:10]
         self.source = source
@@ -251,6 +298,7 @@ class CutJob:
         self.audio_copy = acodec is None or acodec == "aac"
         self.vertical = vertical if self.kind == "video" else None
         self.merge = merge
+        self.name_template = name_template
         if merge:  # kompilasi: urut waktu
             segments = sorted(segments, key=lambda s: (s["start"], s["end"]))
         self.title = title
@@ -312,7 +360,8 @@ class CutJob:
             for i, seg in enumerate(self.segments):
                 if self._cancelled.is_set():
                     break
-                stem = fit_stem(self.output_dir, output_stem(self.title, seg["name"], suffix), ext)
+                stem = fit_stem(self.output_dir, output_stem(
+                    self.title, seg["name"], suffix, self.name_template, i + 1, seg["start"], seg["end"]), ext)
                 out = unique_path(self.output_dir, stem, ext, taken)
                 self._emit(status="progress", index=i, segmentName=seg["name"], segmentPercent=0,
                            overall=round(done_dur / total * 100, 1), speed=None)
@@ -362,7 +411,9 @@ class CutJob:
 
             self._emit(status="progress", stage="merge", index=len(parts) - 1, segmentName="Gabungan",
                        segmentPercent=None, overall=95, speed=None)
-            stem = fit_stem(self.output_dir, output_stem(self.title, "Gabungan", suffix), ext)
+            stem = fit_stem(self.output_dir, output_stem(
+                self.title, "Gabungan", suffix, self.name_template, None,
+                self.segments[0]["start"], self.segments[-1]["end"]), ext)
             out = unique_path(self.output_dir, stem, ext)
             res = self._concat(ffmpeg, work, parts, out)
             if res.get("cancelled"):

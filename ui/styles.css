@@ -507,11 +507,31 @@ kbd {
 /* ---------- Output & hasil potong ---------- */
 .field[hidden] { display: none; }
 .hint.center { text-align: center; margin-top: 8px; }
+/* Tombol potong selalu terlihat di bawah sidebar walau pengaturan Output panjang. */
+.cut-action {
+  position: sticky; bottom: -14px; z-index: 3;
+  margin: 0 -14px -14px; padding: 10px 14px 14px;
+  background: var(--card); border-radius: 0 0 var(--radius) var(--radius);
+  box-shadow: 0 -10px 14px -10px rgba(0, 0, 0, .6);
+}
 .segmented.disabled { opacity: .45; pointer-events: none; }
 .segmented.sub { margin-top: 6px; }
 .segmented.sub span { padding: 5px 0; font-size: 12px; }
 .segmented[hidden] { display: none; }
 #output-dir { font-family: var(--mono); font-size: 12px; }
+.input-block { width: 100%; }
+.input.mono { font-family: var(--mono); font-size: 12px; }
+.input.invalid { border-color: var(--danger); }
+.token-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.token-chips button {
+  font: inherit; font-family: var(--mono); font-size: 11px; cursor: pointer;
+  padding: 2px 7px; border-radius: 999px;
+  background: #222734; color: var(--muted); border: 1px solid #2f3545;
+}
+.token-chips button:hover:not(:disabled) { color: var(--text); border-color: #3a4152; }
+.token-chips button:disabled { opacity: .45; cursor: not-allowed; }
+.name-example { overflow-wrap: anywhere; }
+.name-example.err { color: #ffb4b7; }
 
 .cut-results {
   margin-bottom: 12px; border-radius: 8px;

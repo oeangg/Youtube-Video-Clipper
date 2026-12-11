@@ -384,6 +384,8 @@ function updateBusyUI() {
   $("#cut-hint").hidden = !$("#cut-hint").textContent;
 
   $("#btn-choose-dir").disabled = cutting || !state.settings || pending.has("chooseDir");
+  $("#name-template").disabled = cutting || !state.settings;
+  for (const b of document.querySelectorAll("#token-chips button")) b.disabled = cutting || !state.settings;
   for (const el of document.querySelectorAll('input[name="cut-mode"], input[name="audio-format"], input[name="aspect"], input[name="vertical-fit"], input[name="output-mode"]')) {
     el.disabled = cutting;
   }
@@ -590,6 +592,10 @@ function applySettings(s) {
   setRadio("cut-mode", s.cutMode);
   setRadio("aspect", s.aspect);
   setRadio("output-mode", s.outputMode);
+  if (document.activeElement !== $("#name-template")) {
+    $("#name-template").value = s.nameTemplate;
+    previewName();
+  }
   setRadio("vertical-fit", s.verticalFit);
   state.cropX = s.cropX;
   if (state.media?.kind !== "audio") setRadio("audio-format", s.audioFormat);
@@ -619,6 +625,7 @@ function updateOutputOptions() {
   const vertical = isVertical();
   const fit = getRadio("vertical-fit");
   $("#audio-format-field").hidden = !isAudio;
+  if (state.settings) previewName();
   $("#output-mode-hint").hidden = getRadio("output-mode") !== "merge";
   $("#aspect-field").hidden = !state.media || isAudio;
   $("#vertical-fit").hidden = !vertical;
@@ -677,6 +684,47 @@ for (const el of document.querySelectorAll('input[name="aspect"]')) {
 for (const el of document.querySelectorAll('input[name="vertical-fit"]')) {
   el.addEventListener("change", () => { updateOutputOptions(); saveSetting({ verticalFit: el.value }); });
 }
+
+// Template nama file: contoh dihitung backend (satu sumber aturan), disimpan saat selesai diedit.
+let nameTimer = 0;
+async function previewName() {
+  const input = $("#name-template");
+  if (!window.pywebview?.api) return false;
+  const res = await window.pywebview.api.preview_name(input.value, state.media?.title || "");
+  const ex = $("#name-example");
+  ex.classList.toggle("err", !res.ok);
+  input.classList.toggle("invalid", !res.ok);
+  ex.textContent = res.ok ? `Contoh: ${res.example}` : res.message;
+  return res.ok;
+}
+$("#name-template").addEventListener("input", () => {
+  clearTimeout(nameTimer);
+  nameTimer = setTimeout(previewName, 200);
+});
+async function commitNameTemplate() {
+  const input = $("#name-template");
+  if (!state.settings || input.value === state.settings.nameTemplate) return;
+  if (!(await previewName())) {
+    showToast("Template nama file tidak valid; dikembalikan ke sebelumnya.", "err");
+    input.value = state.settings.nameTemplate;
+    previewName();
+    return;
+  }
+  const res = await window.pywebview.api.set_settings({ nameTemplate: input.value });
+  if (res.ok) state.settings = res.settings;
+  else showToast(res.message, "err");
+}
+$("#name-template").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); });
+$("#token-chips").addEventListener("click", (e) => {
+  const token = e.target.closest("button")?.dataset.token;
+  if (!token) return;
+  const input = $("#name-template");
+  const { selectionStart: a = input.value.length, selectionEnd: b = input.value.length } = input;
+  input.setRangeText(token, a, b, "end");
+  input.focus();
+  input.dispatchEvent(new Event("input"));
+});
+$("#name-template").addEventListener("blur", () => guarded("nameTemplate", commitNameTemplate));
 
 $("#btn-choose-dir").addEventListener("click", () => guarded("chooseDir", async () => {
   const res = await window.pywebview.api.choose_output_dir();

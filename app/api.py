@@ -281,7 +281,12 @@ class Api:
 
     def set_settings(self, changes: dict) -> dict:
         allowed = {k: v for k, v in (changes or {}).items()
-                   if k in ("cutMode", "audioFormat", "aspect", "verticalFit", "cropX", "outputMode")}
+                   if k in ("cutMode", "audioFormat", "aspect", "verticalFit", "cropX", "outputMode",
+                            "nameTemplate")}
+        if "nameTemplate" in allowed:
+            err = cutter.validate_template(allowed["nameTemplate"])
+            if err:
+                return {"ok": False, "message": err}
         try:
             return {"ok": True, "settings": settings.update(**allowed)}
         except ValueError:
@@ -289,6 +294,14 @@ class Api:
         except OSError:
             log.exception("Gagal menyimpan settings")
             return {"ok": False, "message": "Gagal menyimpan pengaturan. Detail ada di file log."}
+
+    def preview_name(self, template: str, title: str = "") -> dict:
+        """Contoh nama file dari template (dipakai UI saat user mengetik)."""
+        err = cutter.validate_template(template)
+        if err:
+            return {"ok": False, "message": err}
+        stem = cutter.output_stem(title or "Judul Video", "Gol Menalo", "", template, 2, 159.25, 174.85)
+        return {"ok": True, "example": f"{stem}.mp4"}
 
     def choose_output_dir(self) -> dict:
         """Buka dialog pilih folder; simpan pilihan ke settings."""
@@ -376,7 +389,8 @@ class Api:
         with self._cut_lock:
             if self._cut_job is not None and self._cut_job.running:
                 return {"ok": False, "message": "Proses potong masih berjalan."}
-            out_dir = Path(settings.load()["outputDir"])
+            current = settings.load()
+            out_dir = Path(current["outputDir"])
             try:
                 settings.update(cutMode=mode, audioFormat=audio_format)
             except (ValueError, OSError):
@@ -385,7 +399,8 @@ class Api:
                                 audio_format, emit=lambda **d: self._events.emit("cut", **d),
                                 kind=local["kind"] if local else None,
                                 acodec=local["acodec"] if local else None,
-                                vertical=vertical or None, merge=bool(params.get("merge")))
+                                vertical=vertical or None, merge=bool(params.get("merge")),
+                                name_template=current["nameTemplate"])
             self._cut_job = job
         threading.Thread(target=job.run, name=f"cut-{job.id}", daemon=True).start()
         return {"ok": True, "jobId": job.id, "count": len(segments), "outputDir": str(out_dir)}
