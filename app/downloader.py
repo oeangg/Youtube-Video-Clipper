@@ -32,6 +32,8 @@ log = logging.getLogger(__name__)
 QUALITIES: dict[str, dict] = {
     "720": {"kind": "video", "height": 720, "file": "720p.mp4"},
     "1080": {"kind": "video", "height": 1080, "file": "1080p.mp4"},
+    "1440": {"kind": "video", "height": 1440, "file": "1440p.mp4"},
+    "2160": {"kind": "video", "height": 2160, "file": "2160p.mp4"},
     "m4a": {"kind": "audio", "file": "audio.m4a"},
     # MP3 dibuat saat ekspor klip; sumber di cache tetap m4a supaya bisa di-preview.
     "mp3": {"kind": "audio", "file": "audio.m4a"},
@@ -150,6 +152,15 @@ def format_args(quality: str) -> list[str]:
         return ["-f", "ba[ext=m4a]/ba[acodec^=mp4a]/ba", "-S", "channels:2",
                 "-x", "--audio-format", "m4a"]
     h = spec["height"]
+    if h > 1080:
+        # YouTube hanya punya H.264 sampai 1080p; di atasnya VP9/AV1. Utamakan VP9 (bisa diputar
+        # WebView2 & lebih ringan di-decode dari AV1), disimpan dalam MP4 bersama AAC.
+        return [
+            "-f", "bv+ba[ext=m4a]/bv+ba/b",
+            "-S", f"res:{h},vcodec:vp9,fps,channels:2",
+            "--merge-output-format", "mp4",
+            "--remux-video", "mp4",
+        ]
     return [
         # Utamakan H.264 (video-only) + AAC, supaya bisa diputar di <video>; lalu fallback.
         "-f", "bv[vcodec^=avc1]+ba[ext=m4a]/bv[vcodec^=avc1]+ba/bv+ba[ext=m4a]/bv+ba/b",

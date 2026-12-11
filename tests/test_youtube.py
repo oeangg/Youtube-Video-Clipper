@@ -89,7 +89,9 @@ def test_parse_full_video():
     assert info["durationText"] == "10:35"
     assert info["thumbnail"].startswith("https://i.ytimg.com/")
     q = qmap(info)
-    assert list(q) == ["720", "1080", "m4a", "mp3"]
+    # Big Buck Bunny tersedia sampai 4K: 1440p & 2160p ikut ditawarkan, default tetap 1080p.
+    assert list(q) == ["720", "1080", "1440", "2160", "m4a", "mp3"]
+    assert q["2160"]["sizeBytes"] > q["1440"]["sizeBytes"] > q["1080"]["sizeBytes"]
     assert q["1080"]["available"] and q["1080"]["enabled"] and q["1080"]["height"] == 1080
     assert q["720"]["available"] and q["720"]["height"] == 720
     assert q["720"]["sizeBytes"] and q["1080"]["sizeBytes"] > q["720"]["sizeBytes"]
@@ -186,3 +188,29 @@ def test_parse_chapters():
         {"start": 159.5, "end": 600.0, "title": ""},
     ]
     assert youtube.parse_chapters({}) == [] and youtube.parse_chapters({"chapters": None}) == []
+
+
+def _fmt(fid, w, h, vcodec, size, ext="mp4"):
+    return {"format_id": fid, "width": w, "height": h, "vcodec": vcodec, "acodec": "none",
+            "ext": ext, "filesize": size, "tbr": 1000}
+
+
+def test_high_qualities_only_when_available():
+    data = {"id": "aqz-KE-bpKQ", "title": "4K", "duration": 60, "formats": [
+        _fmt("136", 1280, 720, "avc1.4d401f", 10_000_000),
+        _fmt("137", 1920, 1080, "avc1.640028", 20_000_000),
+        _fmt("271", 2560, 1440, "vp09.00.50.08", 50_000_000, "webm"),
+        _fmt("313", 3840, 2160, "vp09.00.51.08", 120_000_000, "webm"),
+        {"format_id": "140", "vcodec": "none", "acodec": "mp4a.40.2", "ext": "m4a", "filesize": 1_000_000, "abr": 128},
+    ]}
+    info = youtube.parse_info(data)
+    q = {x["id"]: x for x in info["qualities"]}
+    assert list(q) == ["720", "1080", "1440", "2160", "m4a", "mp3"]
+    assert q["2160"]["label"] == "2160p (4K)" and q["2160"]["enabled"] and "VP9" in q["2160"]["note"]
+    assert q["2160"]["sizeBytes"] == 121_000_000 and q["1440"]["sizeBytes"] == 51_000_000
+    assert info["defaultQuality"] == "1080"  # 4K tidak jadi default
+    assert info["maxHeight"] == 2160
+
+    data["formats"] = [f for f in data["formats"] if f["format_id"] != "313"]
+    ids = [x["id"] for x in youtube.parse_info(data)["qualities"]]
+    assert ids == ["720", "1080", "1440", "m4a", "mp3"]

@@ -9,7 +9,7 @@ Aplikasi desktop untuk download video YouTube dan memotongnya jadi beberapa klip
 
 ## Fitur
 1. Paste link YouTube → tampilkan judul, durasi, thumbnail, channel
-2. Pilih kualitas: 720p, 1080p (fallback ke kualitas tertinggi di bawahnya), atau audio saja (m4a/mp3)
+2. Pilih kualitas: 720p, 1080p (fallback ke kualitas tertinggi di bawahnya), 1440p/2160p (hanya kalau tersedia; VP9 karena YouTube tidak punya H.264 di atas 1080p), atau audio saja (m4a/mp3)
 3. Download ke folder cache, lalu preview video lokal dengan <video>
 4. Timeline dengan beberapa segmen start–end; bisa set dari posisi playhead, edit manual (hh:mm:ss.ms), hapus, rename, preview per segmen
 5. Mode potong: "Cepat" (stream copy, tidak frame-accurate) dan "Akurat" (re-encode H.264/AAC)

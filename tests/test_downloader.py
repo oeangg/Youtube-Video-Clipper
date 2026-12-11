@@ -155,3 +155,12 @@ def test_job_cancel_removes_partial(data_dir, monkeypatch):
     assert not job.running  # sudah selesai saat event terakhir dikirim
     assert not job.work_dir.exists()
     assert downloader.cached_file(VID, "1080") is None
+
+
+def test_format_args_high_resolution_prefers_vp9():
+    args = downloader.format_args("2160")
+    sort = args[args.index("-S") + 1]
+    assert sort.startswith("res:2160,vcodec:vp9")
+    assert "avc1" not in args[args.index("-f") + 1]  # H.264 tidak ada di atas 1080p
+    assert "mp4" in args and downloader.cache_file("aqz-KE-bpKQ", "1440").name == "1440p.mp4"
+    assert "avc1" in downloader.format_args("1080")[1]

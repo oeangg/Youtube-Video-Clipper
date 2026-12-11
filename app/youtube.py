@@ -30,6 +30,9 @@ MSG_INVALID = ("Link tidak valid. Gunakan link video YouTube, misalnya "
                "https://www.youtube.com/watch?v=…, https://youtu.be/…, atau https://www.youtube.com/shorts/…")
 
 VIDEO_TARGETS = (720, 1080)
+# Ditampilkan hanya kalau videonya memang punya resolusi ini (VP9, file besar).
+HIGH_TARGETS = ((1440, "1440p (2K)"), (2160, "2160p (4K)"))
+DEFAULT_MAX = 1080  # kualitas default tidak melebihi ini
 MP3_BITRATE = 192_000  # bit/s, untuk estimasi ukuran
 
 
@@ -178,6 +181,16 @@ def build_qualities(data: dict) -> tuple[list[dict], int | None]:
                 q["sizeBytes"] = vs + (audio_size or 0)
         qualities.append(q)
 
+    for target, label in HIGH_TARGETS:
+        if max_res is None or max_res < target:
+            continue
+        cands = [f for f in videos if _resolution(f) == target]
+        vs = _estimate_video_size(cands, duration)
+        qualities.append({"id": str(target), "kind": "video", "label": label,
+                          "available": True, "enabled": True, "height": target,
+                          "note": "VP9 · file besar, potong Akurat lebih lama",
+                          "sizeBytes": vs + (audio_size or 0) if vs else None})
+
     has_audio = bool(audios)
     for fid, label, size in (
         ("m4a", "Audio saja (M4A)", audio_size),
@@ -217,7 +230,8 @@ def parse_info(data: dict) -> dict:
     if not any(q["enabled"] for q in qualities):
         raise InfoError("Tidak ada format video/audio yang bisa diunduh dari video ini.")
 
-    enabled_video = [q for q in qualities if q["kind"] == "video" and q["enabled"]]
+    enabled_video = [q for q in qualities if q["kind"] == "video" and q["enabled"]
+                     and int(q["id"]) <= DEFAULT_MAX]
     default = enabled_video[-1]["id"] if enabled_video else next(q["id"] for q in qualities if q["enabled"])
     duration = data.get("duration")
     return {

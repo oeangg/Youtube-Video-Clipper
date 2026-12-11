@@ -92,6 +92,15 @@ Kolom "Hasil yang diharapkan" adalah patokan lulus. Centang kalau sesuai; catat 
 | B12 | **Gagal:** matikan internet → Ambil Info BBB | "Tidak bisa terhubung ke YouTube. Periksa koneksi internet…" |
 | B13 | Klik Ambil Info untuk BBB lalu segera ganti ke ZOO | Yang tampil hanya info ZOO (request lama dibatalkan) |
 
+### B2. Kualitas 1440p / 4K
+
+| # | Langkah | Hasil yang diharapkan |
+|---|---|---|
+| K1 | Ambil info video 4K (mis. Big Buck Bunny `aqz-KE-bpKQ`) | Muncul juga **1440p (2K)** dan **2160p (4K)** dengan catatan "VP9 · file besar…"; default tetap 1080p |
+| K2 | Video yang maksimal 1080p | Opsi 1440p/4K tidak muncul |
+| K3 | Download 1440p | File `1440p.mp4` (VP9) di cache; preview jalan, seek lancar |
+| K4 | Potong mode Cepat & Akurat dari 1440p | Cepat: hasil VP9 resolusi asli; Akurat: H.264 (lebih lama) |
+
 ### C. Download
 
 | # | Langkah | Hasil yang diharapkan |
