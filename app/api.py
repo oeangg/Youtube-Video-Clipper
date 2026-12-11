@@ -19,7 +19,7 @@ from pathlib import Path
 
 import webview
 
-from app import __version__, binaries, cutter, downloader, localmedia, logs, paths, projects, settings, youtube
+from app import __copyright__, __version__, binaries, cutter, downloader, localmedia, logs, paths, projects, settings, youtube
 from app.media_server import MediaServer
 from app.events import EventEmitter
 
@@ -501,6 +501,7 @@ class Api:
         return {
             "ok": True,
             "app": __version__,
+            "copyright": __copyright__,
             "python": platform.python_version(),
             "pywebview": webview_version,
             "os": platform.platform(terse=True),

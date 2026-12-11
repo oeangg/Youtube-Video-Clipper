@@ -186,3 +186,13 @@ def test_log_client_error_limited(api, caplog):
     for i in range(60):
         api.log_client_error(f"err {i}")
     assert sum("[UI]" in r.message for r in caplog.records) == 50
+
+
+def test_about_has_copyright(tmp_path, monkeypatch):
+    monkeypatch.setenv("YTCLIPPER_DATA_DIR", str(tmp_path))
+    from app.api import Api
+    api = Api()
+    try:
+        assert api.get_about()["copyright"] == "© 2026 by Oeangg"
+    finally:
+        api._shutdown()

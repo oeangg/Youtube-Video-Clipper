@@ -157,6 +157,9 @@ $("#btn-recheck").addEventListener("click", refreshBinaries);
 
 function onBridgeReady() {
   testBridge();
+  window.pywebview.api.get_about().then((a) => {
+    if (a?.ok) $("#footer-copyright").textContent = a.copyright;
+  }).catch(() => {});
   loadSettings();
   refreshCacheInfo();
   refreshBinaries();
@@ -1173,7 +1176,11 @@ async function showAbout() {
   }
   const action = await openModal({
     title: "Tentang YT Clipper",
-    body: ["Download video YouTube dan potong jadi beberapa klip.", table],
+    body: [
+      "Download video YouTube dan potong jadi beberapa klip.",
+      table,
+      Object.assign(document.createElement("div"), { className: "about-copyright", textContent: about.copyright }),
+    ],
     actions: [{ label: "Buka log", value: "log" }, { label: "Tutup", value: null, kind: "primary" }],
   });
   if (action === "log") openLog();
